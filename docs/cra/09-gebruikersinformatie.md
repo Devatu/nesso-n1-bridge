@@ -41,7 +41,7 @@
 
 ## Shelly koppelen
 
-1. Menu → **Zigbee-knoppen** → **Join openen**. Tijdens join pauzeert Wi-Fi.  
+1. Menu → **Zigbee-knoppen** → **Join openen**. Wi-Fi blijft verbonden.  
 2. Op Shelly: 5× knop voor Zigbee join (zie Shelly-docs). Groen = op het netwerk.  
 3. Daarna per knop Find & Bind: 2× kort + vasthouden tot paars, wacht op groen. Later opnieuw: **Binden**.  
 4. Maximaal 5 knoppen. Kies **Wis 1 …** en bevestig met de groene knop.  

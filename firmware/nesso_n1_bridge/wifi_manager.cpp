@@ -68,13 +68,10 @@ void wifi_sta_set_join_tx_low(bool low) {
 void wifi_sta_pause_for_join() {
   g_hold_off = true;
 #if NESSO_ENABLE_HW
-  /* WIFI_OFF zette de C6-radio uit en gaf reboot → home "Geen Wi-Fi" + join weg.
-   * STA-associatie loslaten houdt de driver/coex overeind en maakt de radio vrij. */
+  /* Niet disconnecten of WIFI_OFF: dat gaf home "Geen Wi-Fi" en brak join.
+   * Alleen reconnect vasthouden en TX lager, zodat STA verbonden blijft. */
   wifi_sta_set_join_tx_low(true);
-  if (g_sta_started) {
-    WiFi.disconnect(false /* wifioff */, false /* keep credentials */);
-  }
-  LOG_I("wifi", "STA paused for Zigbee join");
+  LOG_I("wifi", "STA hold-off for Zigbee join");
 #endif
 }
 

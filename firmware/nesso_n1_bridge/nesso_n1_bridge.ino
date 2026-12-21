@@ -561,6 +561,10 @@ void loop() {
     if (zb_event_changed) {
       snprintf(last_zb_event, sizeof(last_zb_event), "%s", zb_ev);
     }
+    if (zigbee_pairing_busy() && g_screen == UI_HOME) {
+      g_screen = UI_ZIGBEE;
+      display_show_zigbee(g_zb_row);
+    }
     if (g_screen == UI_HOME && !g_service_mode &&
         ((now - last_home_draw_ms) > 5000 || zb_event_changed)) {
       last_home_draw_ms = now;

@@ -89,6 +89,21 @@ static void test_registry_limits() {
   Eui64 zero;
   eui64_clear(&zero);
   EXPECT(!registry_enroll_shelly(&reg, &zero, "z"), "reject zero EUI");
+
+  DeviceRegistry revreg;
+  registry_init(&revreg);
+  Eui64 fwd = make_eui(0x44);
+  Eui64 rev;
+  eui64_reverse(&fwd, &rev);
+  EXPECT(registry_enroll_shelly(&revreg, &fwd, "fwd"), "enroll forward EUI");
+  EXPECT(!registry_enroll_shelly(&revreg, &rev, "rev"), "reject reversed duplicate");
+  EXPECT(registry_is_authorized_shelly(&revreg, &rev), "auth accepts reversed EUI");
+  EXPECT(registry_shelly_count(&revreg) == 1, "one slot after reverse dup");
+  EXPECT(registry_enroll_shelly(&revreg, &rev, "rev2") == false, "still one");
+  revreg.shelly[1] = revreg.shelly[0];
+  eui64_copy(&revreg.shelly[1].eui, &rev);
+  EXPECT(registry_dedup_reversed(&revreg) == 1, "boot dedup drops reverse");
+  EXPECT(registry_shelly_count(&revreg) == 1, "count after boot dedup");
 }
 
 static void test_dispatch_auth_and_dedup() {

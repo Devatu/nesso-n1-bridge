@@ -214,7 +214,7 @@ static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out
 
   if (addr.addr_type == ESP_ZB_ZCL_ADDR_TYPE_IEEE) {
     memcpy(eui->bytes, addr.u.ieee_addr, 8);
-    const bool ok = !eui64_is_zero(eui);
+    const bool ok = !eui64_is_invalid(eui);
     if (resolved) {
       *resolved = ok;
     }
@@ -228,7 +228,7 @@ static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out
   esp_zb_ieee_addr_t ieee = {0};
   if (esp_zb_ieee_address_by_short(short_addr, ieee) == ESP_OK) {
     memcpy(eui->bytes, ieee, 8);
-    const bool ok = !eui64_is_zero(eui);
+    const bool ok = !eui64_is_invalid(eui);
     if (resolved) {
       *resolved = ok;
     }
@@ -238,7 +238,7 @@ static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out
 }
 
 static bool try_enroll_during_join(const Eui64 *eui) {
-  if (g_reg == nullptr || eui == nullptr || eui64_is_zero(eui)) {
+  if (g_reg == nullptr || eui == nullptr || eui64_is_invalid(eui)) {
     return false;
   }
   if (!join_open_now() && !bind_open_now()) {
@@ -283,13 +283,17 @@ static void enroll_from_neighbors() {
   esp_zb_nwk_info_iterator_t it = ESP_ZB_NWK_INFO_ITERATOR_INIT;
   esp_zb_nwk_neighbor_info_t nbr;
   while (esp_zb_nwk_get_next_neighbor(&it, &nbr) == ESP_OK) {
-    if (nbr.relationship != ESP_ZB_NWK_RELATIONSHIP_CHILD &&
-        nbr.relationship != ESP_ZB_NWK_RELATIONSHIP_UNAUTHENTICATED_CHILD) {
+    if (nbr.relationship != ESP_ZB_NWK_RELATIONSHIP_CHILD) {
+      continue;
+    }
+    /* Alleen IEEE uit de adresmap: neighbor-bytes kunnen omgekeerd of incompleet zijn. */
+    esp_zb_ieee_addr_t ieee = {0};
+    if (esp_zb_ieee_address_by_short(nbr.short_addr, ieee) != ESP_OK) {
       continue;
     }
     Eui64 eui;
-    memcpy(eui.bytes, nbr.ieee_addr, 8);
-    if (eui64_is_zero(&eui)) {
+    memcpy(eui.bytes, ieee, 8);
+    if (eui64_is_invalid(&eui)) {
       continue;
     }
     const bool enrolled_now = join_open_now() && try_enroll_during_join(&eui);
@@ -297,7 +301,7 @@ static void enroll_from_neighbors() {
       if (enrolled_now) {
         LOG_I("zigbee", "neighbor child enrolled short=0x%04x lqi=%u", nbr.short_addr, nbr.lqi);
       }
-      g_zb_light.bindRemoteClusters(nbr.short_addr, nbr.ieee_addr);
+      g_zb_light.bindRemoteClusters(nbr.short_addr, ieee);
     }
   }
 }
@@ -553,7 +557,7 @@ bool zigbee_open_join(uint8_t seconds) {
     return false;
   }
   g_bind_until_ms = 0;
-  wifi_sta_pause_for_join(); /* Wi-Fi radio off: C6 cannot pair well with STA active */
+  wifi_sta_pause_for_join(); /* STA blijft verbonden; alleen TX lager tijdens join */
   soften_brownout_for_rf();
   apply_zb_tx_power();
   delay(80); /* let Wi-Fi PA drop before permit-join beacon burst */

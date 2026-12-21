@@ -590,7 +590,7 @@ void display_show_zigbee(uint8_t selected) {
   if (joining) {
     g_display.setTextColor(TFT_ORANGE);
     g_display.setCursor(6, 48);
-    g_display.print("Wi-Fi pauze tijdens koppelen");
+    g_display.print("Wi-Fi blijft aan tijdens join");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Join open: %us", (unsigned)zigbee_join_remaining_s());
@@ -607,7 +607,7 @@ void display_show_zigbee(uint8_t selected) {
   if (binding) {
     g_display.setTextColor(TFT_ORANGE);
     g_display.setCursor(6, 48);
-    g_display.print("Wi-Fi pauze tijdens binden");
+    g_display.print("Wi-Fi blijft aan tijdens bind");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Bind open: %us", (unsigned)zigbee_bind_remaining_s());
