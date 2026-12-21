@@ -10,6 +10,8 @@
 #include "ui_menu.h"
 #include "wifi_manager.h"
 #include "zigbee_coordinator.h"
+#include <stdio.h>
+#include <string.h>
 
 #if NESSO_ENABLE_HW
 #include <Arduino_Nesso_N1.h>
@@ -307,6 +309,11 @@ static void activate_zigbee_row() {
     display_show_zigbee(g_zb_row);
     return;
   }
+  if (zigbee_bind_is_open()) {
+    zigbee_close_bind();
+    display_show_zigbee(g_zb_row);
+    return;
+  }
   const uint8_t rows = zigbee_menu_rows();
   if (g_zb_row >= rows) {
     g_zb_row = 0;
@@ -464,6 +471,8 @@ void loop() {
       /* Tijdens join niet wegnavigeren — dat brak pairing + voelde als "terug naar menu". */
       if (zigbee_join_is_open()) {
         display_refresh_zigbee_join();
+      } else if (zigbee_bind_is_open()) {
+        display_refresh_zigbee_bind();
       } else {
         g_zb_row = (uint8_t)((g_zb_row + 1) % zigbee_menu_rows());
         display_show_zigbee(g_zb_row);
@@ -539,18 +548,34 @@ void loop() {
     static uint32_t last_home_draw_ms = 0;
     static uint32_t last_zb_draw_ms = 0;
     static bool last_zb_join_open = false;
-    if (g_screen == UI_HOME && !g_service_mode && (now - last_home_draw_ms) > 5000) {
+    static bool last_zb_bind_open = false;
+    static char last_zb_event[48] = "";
+    const char *zb_ev = zigbee_last_event();
+    const bool zb_event_changed = (zb_ev != nullptr) && (strcmp(last_zb_event, zb_ev) != 0);
+    if (zb_event_changed) {
+      snprintf(last_zb_event, sizeof(last_zb_event), "%s", zb_ev);
+    }
+    if (g_screen == UI_HOME && !g_service_mode &&
+        ((now - last_home_draw_ms) > 5000 || zb_event_changed)) {
       last_home_draw_ms = now;
       display_show_home(); /* ook zonder Wi-Fi, zodat status klopt */
     }
     const bool zb_join_open = zigbee_join_is_open();
-    if (g_screen == UI_ZIGBEE && last_zb_join_open && !zb_join_open) {
+    const bool zb_bind_open = zigbee_bind_is_open();
+    if (g_screen == UI_ZIGBEE &&
+        ((last_zb_join_open && !zb_join_open) || (last_zb_bind_open && !zb_bind_open) ||
+         zb_event_changed)) {
       display_show_zigbee(g_zb_row);
     }
     last_zb_join_open = zb_join_open;
+    last_zb_bind_open = zb_bind_open;
     if (g_screen == UI_ZIGBEE && zb_join_open && (now - last_zb_draw_ms) > 1000) {
       last_zb_draw_ms = now;
       display_refresh_zigbee_join();
+    }
+    if (g_screen == UI_ZIGBEE && zb_bind_open && (now - last_zb_draw_ms) > 1000) {
+      last_zb_draw_ms = now;
+      display_refresh_zigbee_bind();
     }
   }
   wifi_sta_poll();

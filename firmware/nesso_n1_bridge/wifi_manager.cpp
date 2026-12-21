@@ -79,6 +79,11 @@ void wifi_sta_pause_for_join() {
 void wifi_sta_resume_after_join() {
   g_hold_off = false;
   wifi_sta_begin();
+#if NESSO_ENABLE_HW
+  /* WIFI_OFF wist de coex-koppeling; zonder dit mist Zigbee knopdrukken. */
+  const esp_err_t e = esp_coex_wifi_i154_enable();
+  LOG_I("wifi", "coex re-enable after join → %d", (int)e);
+#endif
   LOG_I("wifi", "STA resume after Zigbee join");
 }
 

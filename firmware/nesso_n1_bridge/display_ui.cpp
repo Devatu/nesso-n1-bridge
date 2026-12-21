@@ -351,6 +351,7 @@ void display_show_home() {
   const bool hp_ok = g_hp != nullptr && heatpump_config_is_ready(g_hp);
 
   g_display.setTextSize(1);
+  const char *zb_ev = zigbee_last_event();
   if (wifi_ok) {
     g_display.setTextColor(TFT_GREEN);
     g_display.setCursor(6, 30);
@@ -385,6 +386,11 @@ void display_show_home() {
     g_display.setTextColor(TFT_WHITE);
     g_display.setCursor(6, 62);
     g_display.print("Menu > Wi-Fi opnieuw");
+  }
+  if (zb_ev != nullptr && zb_ev[0] != '\0') {
+    g_display.setTextColor(TFT_CYAN);
+    g_display.setCursor(6, 118);
+    g_display.print(zb_ev);
   }
 #endif
 }
@@ -526,6 +532,26 @@ void display_refresh_zigbee_join() {
 #endif
 }
 
+void display_refresh_zigbee_bind() {
+#if NESSO_ENABLE_HW
+  if (!g_ok || !zigbee_bind_is_open()) {
+    return;
+  }
+  g_display.fillRect(6, 64, 200, 12, TFT_BLACK);
+  g_display.setTextSize(1);
+  g_display.setTextColor(TFT_YELLOW);
+  g_display.setCursor(6, 64);
+  g_display.printf("Bind open: %us", (unsigned)zigbee_bind_remaining_s());
+  const char *zb_ev = zigbee_last_event();
+  if (zb_ev != nullptr && zb_ev[0] != '\0') {
+    g_display.fillRect(6, 114, 220, 12, TFT_BLACK);
+    g_display.setTextColor(TFT_CYAN);
+    g_display.setCursor(6, 114);
+    g_display.print(zb_ev);
+  }
+#endif
+}
+
 void display_show_zigbee(uint8_t selected) {
 #if NESSO_ENABLE_HW
   if (!g_ok) {
@@ -538,8 +564,10 @@ void display_show_zigbee(uint8_t selected) {
   g_display.print("Zigbee");
 
   const bool joining = zigbee_join_is_open();
-  /* Tijdens join: geen ^Menu — per ongeluk wegdrukken breekt pairing. */
-  draw_nav_cues(joining ? "^Wacht" : "^Volgende", joining ? "Stop" : "Kies");
+  const bool binding = zigbee_bind_is_open();
+  /* Tijdens join/bind: geen ^Menu — per ongeluk wegdrukken breekt pairing. */
+  draw_nav_cues((joining || binding) ? "^Wacht" : "^Volgende",
+                (joining || binding) ? "Stop" : "Kies");
 
   g_display.setTextSize(1);
   g_display.setTextColor(TFT_WHITE);
@@ -567,6 +595,25 @@ void display_show_zigbee(uint8_t selected) {
     g_display.print("Dichtbij houden; groen=OK");
     g_display.setCursor(6, 114);
     g_display.print("Groene knop = join stoppen");
+    return;
+  }
+
+  if (binding) {
+    g_display.setTextColor(TFT_ORANGE);
+    g_display.setCursor(6, 48);
+    g_display.print("Wi-Fi uit tijdens binden");
+    g_display.setTextColor(TFT_YELLOW);
+    g_display.setCursor(6, 64);
+    g_display.printf("Bind open: %us", (unsigned)zigbee_bind_remaining_s());
+    g_display.setTextColor(TFT_DARKGREY);
+    g_display.setCursor(6, 82);
+    g_display.print("Per knop: 2x + vasthouden");
+    g_display.setCursor(6, 98);
+    g_display.print("Paars, daarna groen = OK");
+    g_display.setTextColor(TFT_CYAN);
+    g_display.setCursor(6, 114);
+    const char *zb_ev = zigbee_last_event();
+    g_display.print((zb_ev != nullptr && zb_ev[0] != '\0') ? zb_ev : "Groene knop = bind stoppen");
     return;
   }
 
@@ -620,6 +667,12 @@ void display_show_zigbee(uint8_t selected) {
       g_display.print("  ");
     }
     g_display.print(line);
+  }
+  const char *zb_ev = zigbee_last_event();
+  if (zb_ev != nullptr && zb_ev[0] != '\0') {
+    g_display.setTextColor(TFT_CYAN);
+    g_display.setCursor(6, 118);
+    g_display.print(zb_ev);
   }
 #else
   (void)selected;

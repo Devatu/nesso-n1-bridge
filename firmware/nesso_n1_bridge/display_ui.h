@@ -40,6 +40,7 @@ void display_show_factory_confirm();
 void display_show_wifi_confirm();
 void display_show_zigbee(uint8_t selected);
 void display_refresh_zigbee_join();
+void display_refresh_zigbee_bind();
 void display_show_zigbee_remove_confirm(uint8_t slot);
 /* index 0..3 = modes, 4 = terug; status mag nullptr zijn */
 void display_show_modbus_test(uint8_t selected, const char *status);
