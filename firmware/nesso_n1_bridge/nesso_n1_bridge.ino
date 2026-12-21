@@ -561,7 +561,7 @@ void loop() {
     if (zb_event_changed) {
       snprintf(last_zb_event, sizeof(last_zb_event), "%s", zb_ev);
     }
-    if (zigbee_pairing_busy() && g_screen == UI_HOME) {
+    if (zigbee_pairing_busy() && g_screen != UI_ZIGBEE) {
       g_screen = UI_ZIGBEE;
       display_show_zigbee(g_zb_row);
     }

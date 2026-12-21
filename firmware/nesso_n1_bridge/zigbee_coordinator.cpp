@@ -40,6 +40,51 @@ static uint32_t g_start_wait_ms = 0;
 static char g_last_event[48] = "";
 
 #if NESSO_ENABLE_HW
+/* Neighbor-scan draaide elke 2s en stuurde opnieuw 12 bind-reqs. Dat overbelast
+ * de C6-radio, laat STA vallen en kan rebooten naar home "Geen Wi-Fi". */
+struct BindAttempt {
+  uint16_t short_addr;
+  uint32_t last_ms;
+  uint8_t tries;
+};
+static BindAttempt g_bind_attempts[NESSO_MAX_SHELLY_SLOTS];
+static uint8_t g_bind_attempt_n = 0;
+
+static void reset_bind_attempts() {
+  memset(g_bind_attempts, 0, sizeof(g_bind_attempts));
+  g_bind_attempt_n = 0;
+}
+
+static bool should_send_bind(uint16_t short_addr) {
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < g_bind_attempt_n; ++i) {
+    if (g_bind_attempts[i].short_addr != short_addr) {
+      continue;
+    }
+    if (g_bind_attempts[i].tries >= 3) {
+      return false;
+    }
+    if ((now - g_bind_attempts[i].last_ms) < 15000UL) {
+      return false;
+    }
+    g_bind_attempts[i].last_ms = now;
+    g_bind_attempts[i].tries++;
+    return true;
+  }
+  if (g_bind_attempt_n < NESSO_MAX_SHELLY_SLOTS) {
+    g_bind_attempts[g_bind_attempt_n].short_addr = short_addr;
+    g_bind_attempts[g_bind_attempt_n].last_ms = now;
+    g_bind_attempts[g_bind_attempt_n].tries = 1;
+    g_bind_attempt_n++;
+    return true;
+  }
+  return false;
+}
+#else
+static void reset_bind_attempts() {}
+#endif
+
+#if NESSO_ENABLE_HW
 /* Light EP so Shelly remotes can bind and send On/Off / Level / Scenes. */
 #define NESSO_ZB_LIGHT_EP 10
 
@@ -75,25 +120,6 @@ class NessoShellyTargetLight : public ZigbeeDimmableLight {
     if (try_enroll_during_join(&eui)) {
       set_last_event("join: knop gezien");
     }
-    static const uint16_t clusters[] = {
-        ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
-        ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL,
-        ESP_ZB_ZCL_CLUSTER_ID_SCENES,
-    };
-    for (uint8_t ep = 1; ep <= 4; ++ep) {
-      for (uint16_t cl : clusters) {
-        esp_zb_zdo_bind_req_param_t bind_req;
-        memset(&bind_req, 0, sizeof(bind_req));
-        memcpy(bind_req.src_address, ieee, sizeof(esp_zb_ieee_addr_t));
-        bind_req.src_endp = ep;
-        bind_req.cluster_id = cl;
-        bind_req.dst_addr_mode = ESP_ZB_ZDO_BIND_DST_ADDR_MODE_64_BIT_EXTENDED;
-        esp_zb_get_long_address(bind_req.dst_address_u.addr_long);
-        bind_req.dst_endp = (uint8_t)getEndpoint();
-        bind_req.req_dst_addr = short_addr;
-        esp_zb_zdo_device_bind_req(&bind_req, &NessoShellyTargetLight::bindCbWrapper, this);
-      }
-    }
     /* Track as bound so enroll_from_bound_devices / UI see it. */
     bool already = false;
     std::list<zb_device_params_t *> bound = getBoundDevices();
@@ -112,6 +138,29 @@ class NessoShellyTargetLight : public ZigbeeDimmableLight {
         memcpy(dev->ieee_addr, ieee, 8);
         addBoundDevice(dev);
       }
+    }
+    if (!should_send_bind(short_addr)) {
+      return;
+    }
+    static const uint16_t clusters[] = {
+        ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+        ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL,
+        ESP_ZB_ZCL_CLUSTER_ID_SCENES,
+    };
+    for (uint8_t ep = 1; ep <= 4; ++ep) {
+      for (uint16_t cl : clusters) {
+        esp_zb_zdo_bind_req_param_t bind_req;
+        memset(&bind_req, 0, sizeof(bind_req));
+        memcpy(bind_req.src_address, ieee, sizeof(esp_zb_ieee_addr_t));
+        bind_req.src_endp = ep;
+        bind_req.cluster_id = cl;
+        bind_req.dst_addr_mode = ESP_ZB_ZDO_BIND_DST_ADDR_MODE_64_BIT_EXTENDED;
+        esp_zb_get_long_address(bind_req.dst_address_u.addr_long);
+        bind_req.dst_endp = (uint8_t)getEndpoint();
+        bind_req.req_dst_addr = short_addr;
+        esp_zb_zdo_device_bind_req(&bind_req, &NessoShellyTargetLight::bindCbWrapper, this);
+      }
+      delay(8);
     }
     LOG_I("zigbee", "bind reqs sent short=0x%04x (EP1-4 OnOff/Level/Scenes)", short_addr);
   }
@@ -308,6 +357,7 @@ static void enroll_from_neighbors() {
 
 static void finish_bind_window() {
   g_bind_until_ms = 0;
+  reset_bind_attempts();
 #if NESSO_ENABLE_HW
   esp_zb_bdb_finding_binding_cancel_target(NESSO_ZB_LIGHT_EP);
   wifi_sta_resume_after_join();
@@ -319,7 +369,9 @@ static void finish_bind_window() {
 
 static void start_bind_window() {
   g_join_until_ms = 0;
+  reset_bind_attempts();
 #if NESSO_ENABLE_HW
+  wifi_sta_pause_for_join();
   if (Zigbee.started()) {
     Zigbee.closeNetwork();
   }
@@ -557,6 +609,7 @@ bool zigbee_open_join(uint8_t seconds) {
     return false;
   }
   g_bind_until_ms = 0;
+  reset_bind_attempts();
   wifi_sta_pause_for_join(); /* STA blijft verbonden; alleen TX lager tijdens join */
   soften_brownout_for_rf();
   apply_zb_tx_power();

@@ -95,12 +95,19 @@ void wifi_sta_resume_after_join() {
 void wifi_sta_poll() {
 #if NESSO_ENABLE_HW
   if (!wifi_sta_connected()) {
-    /* Soft ensure — never during Zigbee join (RF thrash kills pairing). */
-    if (!g_hold_off && g_sta_started) {
+    /* Soft reconnect. Tijdens join/bind geen WiFi.begin/disconnect: alleen
+     * esp_wifi_connect, zodat een gevallen STA terugkomt zonder radio-reset. */
+    if (g_sta_started) {
       const uint32_t now = millis();
-      if (now - g_last_ensure_ms > 8000UL) {
+      const uint32_t wait_ms = g_hold_off ? 6000UL : 8000UL;
+      if (now - g_last_ensure_ms > wait_ms) {
         g_last_ensure_ms = now;
-        wifi_sta_ensure();
+        if (g_hold_off) {
+          LOG_W("wifi", "STA dropped during Zigbee pair — soft connect");
+          esp_wifi_connect();
+        } else {
+          wifi_sta_ensure();
+        }
       }
     }
   }

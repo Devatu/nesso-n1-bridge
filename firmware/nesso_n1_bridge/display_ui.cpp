@@ -535,6 +535,10 @@ void display_refresh_zigbee_join() {
   g_display.setTextColor(TFT_YELLOW);
   g_display.setCursor(6, 64);
   g_display.printf("Join open: %us", (unsigned)zigbee_join_remaining_s());
+  g_display.fillRect(6, 48, 228, 12, TFT_BLACK);
+  g_display.setTextColor(wifi_sta_connected() ? TFT_GREEN : TFT_ORANGE);
+  g_display.setCursor(6, 48);
+  g_display.print(wifi_sta_connected() ? "Wi-Fi OK tijdens join" : "Wi-Fi herstelt, join gaat door");
 #endif
 }
 
@@ -548,6 +552,10 @@ void display_refresh_zigbee_bind() {
   g_display.setTextColor(TFT_YELLOW);
   g_display.setCursor(6, 64);
   g_display.printf("Bind open: %us", (unsigned)zigbee_bind_remaining_s());
+  g_display.fillRect(6, 48, 228, 12, TFT_BLACK);
+  g_display.setTextColor(wifi_sta_connected() ? TFT_GREEN : TFT_ORANGE);
+  g_display.setCursor(6, 48);
+  g_display.print(wifi_sta_connected() ? "Wi-Fi OK tijdens bind" : "Wi-Fi herstelt, bind gaat door");
   const char *zb_ev = zigbee_last_event();
   if (zb_ev != nullptr && zb_ev[0] != '\0') {
     g_display.fillRect(6, 114, 220, 12, TFT_BLACK);
@@ -588,9 +596,9 @@ void display_show_zigbee(uint8_t selected) {
   }
 
   if (joining) {
-    g_display.setTextColor(TFT_ORANGE);
+    g_display.setTextColor(wifi_sta_connected() ? TFT_GREEN : TFT_ORANGE);
     g_display.setCursor(6, 48);
-    g_display.print("Wi-Fi blijft aan tijdens join");
+    g_display.print(wifi_sta_connected() ? "Wi-Fi OK tijdens join" : "Wi-Fi herstelt, join gaat door");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Join open: %us", (unsigned)zigbee_join_remaining_s());
@@ -605,9 +613,9 @@ void display_show_zigbee(uint8_t selected) {
   }
 
   if (binding) {
-    g_display.setTextColor(TFT_ORANGE);
+    g_display.setTextColor(wifi_sta_connected() ? TFT_GREEN : TFT_ORANGE);
     g_display.setCursor(6, 48);
-    g_display.print("Wi-Fi blijft aan tijdens bind");
+    g_display.print(wifi_sta_connected() ? "Wi-Fi OK tijdens bind" : "Wi-Fi herstelt, bind gaat door");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Bind open: %us", (unsigned)zigbee_bind_remaining_s());
