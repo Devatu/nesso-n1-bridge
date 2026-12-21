@@ -27,6 +27,33 @@ inline bool eui64_equal(const Eui64 *a, const Eui64 *b) {
   return memcmp(a->bytes, b->bytes, 8) == 0;
 }
 
+inline void eui64_reverse(const Eui64 *src, Eui64 *dst) {
+  for (int i = 0; i < 8; ++i) {
+    dst->bytes[i] = src->bytes[7 - i];
+  }
+}
+
+inline bool eui64_equal_or_reversed(const Eui64 *a, const Eui64 *b) {
+  if (eui64_equal(a, b)) {
+    return true;
+  }
+  Eui64 rev;
+  eui64_reverse(b, &rev);
+  return eui64_equal(a, &rev);
+}
+
+inline bool eui64_is_invalid(const Eui64 *eui) {
+  if (eui64_is_zero(eui)) {
+    return true;
+  }
+  for (int i = 0; i < 8; ++i) {
+    if (eui->bytes[i] != 0xFF) {
+      return false;
+    }
+  }
+  return true;
+}
+
 inline void eui64_copy(Eui64 *dst, const Eui64 *src) {
   memcpy(dst->bytes, src->bytes, 8);
 }

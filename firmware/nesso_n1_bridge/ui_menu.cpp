@@ -6,6 +6,8 @@ const char *ui_menu_label(UiMenuId id) {
     return "Overzicht";
   case UI_MENU_WIFI:
     return "Wi-Fi opnieuw";
+  case UI_MENU_HEATPUMP:
+    return "Warmtepomp";
   case UI_MENU_UPDATE:
     return "Software-update";
   case UI_MENU_MODBUS_TEST:

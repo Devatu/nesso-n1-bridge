@@ -1,29 +1,24 @@
 # Firmware
 
-Fase 0-scaffold + provisioning/OTA-ontwerp. Geen hardwarebinary, geen echte Modbus-registers, geen secrets.
+Nesso N1 bridge: Zigbee-coördinator, Modbus TCP, BLE Wi-Fi, OTA A/B, installatie op het apparaat.
 
-Zie `docs/06-PROVISIONING-PORTAL-OTA.md`.
-
-## Wat werkt nu (host)
-
-Pure logica in `nesso_n1_bridge/`:
+## Wat werkt
 
 - Shelly-decoder, EUI-64 registry, autorisatie, dedup
-- Compile-time action table met **placeholders**
-- Heatpump IP/poort/unit-ID validatie
-- Lokale portal API-classificatie (register-editor **verboden**)
+- Compile-time action table
+- Heatpump IP/poort/unit-ID validatie en invoer via touchscreen + KEY1/KEY2
 - OTA-manifest parse + policy (HTTPS, board, no security downgrade)
 - OTA A/B state helpers
+- BLE Wi-Fi, STA, Zigbee join, Modbus, displaymenu, OTA-check/installatie op het scherm
 
-## Wat stub/TODO is (hardware)
-
-`ble_provision` (WiFiProv BLE), `wifi_manager`, `installer_portal` HTTP-server, `zigbee_coordinator`, `display_ui`, volledige OTA download/sign verify, NVS. `NESSO_ENABLE_HW` staat op 0.
+Er is **geen** HTTP-portal en geen mDNS-installatiepagina.
 
 ## Productflow
 
 1. **BLE** eenmalig Wi-Fi (Zigbee gepauzeerd). SoftAP niet primair.
-2. **Lokale LAN-portal** voor warmtepomp IP / poort / unit ID (geen cloud, geen vrije registers).
-3. **OTA A/B** naar inactive slot + rollback.
+2. **Menu > Warmtepomp** op de Nesso voor IP / poort / unit ID.
+3. **Menu > Zigbee-knoppen** om join te openen; tik een gekoppelde knop om die te wissen.
+4. **OTA A/B** naar inactive slot + rollback. Controleren/installeren via **Menu > Software-update**.
 
 ## Hosttests
 
@@ -57,7 +52,6 @@ FQBN: `esp32:esp32:arduino_nesso_n1:ZigbeeMode=zczr,PartitionScheme=zigbee_zczr`
 
 ### GitHub OTA
 
-1. Init/push repo (project was nog geen git-repo).
-2. CI: `.github/workflows/ci.yml` (hosttests).
-3. Release draft: `.github/workflows/release.yml` op tag `v*`.
-4. Productie: signed manifest + `.bin` in Release assets; device HTTPS OTA naar inactive slot.
+1. CI: `.github/workflows/ci.yml` (hosttests).
+2. Release draft: `.github/workflows/release.yml` op tag `v*`.
+3. Productie: signed manifest + `.bin` in Release assets; device HTTPS OTA naar inactive slot.

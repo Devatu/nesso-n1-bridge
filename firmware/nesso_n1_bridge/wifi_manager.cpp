@@ -5,7 +5,6 @@
 #include <string.h>
 
 #if NESSO_ENABLE_HW
-#include <ESPmDNS.h>
 #include <WiFi.h>
 #include <esp_coexist.h>
 #include <esp_wifi.h>
@@ -13,7 +12,6 @@
 
 static bool g_ap = false;
 static bool g_sta_started = false;
-static bool g_mdns = false;
 static bool g_coex_on = false;
 static bool g_hold_off = false;
 static uint32_t g_last_ensure_ms = 0;
@@ -55,7 +53,7 @@ void wifi_sta_set_join_tx_low(bool low) {
   if (!g_sta_started) {
     return;
   }
-  /* Soften Wi-Fi PA during Zigbee permit-join; keep enough link for portal. */
+  /* Soften Wi-Fi PA during Zigbee permit-join; keep STA usable for Modbus/OTA. */
   const wifi_power_t p = low ? WIFI_POWER_11dBm : WIFI_POWER_19_5dBm;
   if (WiFi.setTxPower(p)) {
     LOG_I("wifi", "TX power %s", low ? "11 dBm (join)" : "19.5 dBm");
@@ -67,30 +65,49 @@ void wifi_sta_set_join_tx_low(bool low) {
 #endif
 }
 
+void wifi_sta_pause_for_join() {
+  g_hold_off = true;
+#if NESSO_ENABLE_HW
+  /* Niet disconnecten of WIFI_OFF: dat gaf home "Geen Wi-Fi" en brak join.
+   * Alleen reconnect vasthouden en TX lager, zodat STA verbonden blijft. */
+  wifi_sta_set_join_tx_low(true);
+  LOG_I("wifi", "STA hold-off for Zigbee join");
+#endif
+}
+
+void wifi_sta_resume_after_join() {
+  g_hold_off = false;
+#if NESSO_ENABLE_HW
+  wifi_sta_set_join_tx_low(false);
+  if (!g_sta_started) {
+    wifi_sta_begin();
+  } else if (!wifi_sta_connected()) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.begin();
+  }
+  const esp_err_t e = esp_coex_wifi_i154_enable();
+  LOG_I("wifi", "coex keep after join → %d", (int)e);
+#endif
+  LOG_I("wifi", "STA resume after Zigbee join");
+}
+
 void wifi_sta_poll() {
 #if NESSO_ENABLE_HW
-  if (wifi_sta_connected()) {
-    if (!g_mdns) {
-      if (MDNS.begin(NESSO_MDNS_HOSTNAME)) {
-        MDNS.setInstanceName("Qvantum installatie");
-        MDNS.addService("http", "tcp", 80);
-        g_mdns = true;
-        LOG_I("wifi", "mDNS http://%s.local/", NESSO_MDNS_HOSTNAME);
-      } else {
-        LOG_W("wifi", "mDNS start mislukt");
-      }
-    }
-  } else {
-    if (g_mdns) {
-      MDNS.end();
-      g_mdns = false;
-    }
-    /* Soft ensure — never during Zigbee join (RF thrash kills pairing). */
-    if (!g_hold_off && g_sta_started) {
+  if (!wifi_sta_connected()) {
+    /* Soft reconnect. Tijdens join/bind geen WiFi.begin/disconnect: alleen
+     * esp_wifi_connect, zodat een gevallen STA terugkomt zonder radio-reset. */
+    if (g_sta_started) {
       const uint32_t now = millis();
-      if (now - g_last_ensure_ms > 8000UL) {
+      const uint32_t wait_ms = g_hold_off ? 6000UL : 8000UL;
+      if (now - g_last_ensure_ms > wait_ms) {
         g_last_ensure_ms = now;
-        wifi_sta_ensure();
+        if (g_hold_off) {
+          LOG_W("wifi", "STA dropped during Zigbee pair — soft connect");
+          esp_wifi_connect();
+        } else {
+          wifi_sta_ensure();
+        }
       }
     }
   }
@@ -179,27 +196,11 @@ bool wifi_has_saved_network() {
 
 void wifi_erase_credentials() {
 #if NESSO_ENABLE_HW
-  if (g_mdns) {
-    MDNS.end();
-    g_mdns = false;
-  }
   WiFi.disconnect(true /* wifioff */, true /* eraseap */);
   WiFi.eraseAP();
   g_sta_started = false;
   LOG_I("wifi", "credentials erased");
 #endif
-}
-
-bool wifi_mdns_ready() {
-  return g_mdns;
-}
-
-bool wifi_mdns_hostname(char *out, size_t out_len) {
-  if (out == nullptr || out_len == 0) {
-    return false;
-  }
-  snprintf(out, out_len, "%s", NESSO_MDNS_HOSTNAME);
-  return true;
 }
 
 bool wifi_start_service_ap_fallback() {

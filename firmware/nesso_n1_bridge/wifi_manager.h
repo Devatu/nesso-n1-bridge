@@ -14,11 +14,12 @@ bool wifi_sta_reconnect();
 void wifi_sta_set_hold_off(bool hold_off); /* true = don't auto-reconnect (e.g. Zigbee join) */
 /* Lower STA TX during Zigbee join to cut dual-radio current spikes (C6 single RF). */
 void wifi_sta_set_join_tx_low(bool low);
+/* Hold STA reconnect and lower TX while Zigbee join/bind is open. */
+void wifi_sta_pause_for_join();
+void wifi_sta_resume_after_join();
 bool wifi_sta_ip(char *out, size_t out_len);
 bool wifi_has_saved_network();
 void wifi_erase_credentials();
-bool wifi_mdns_ready();
-bool wifi_mdns_hostname(char *out, size_t out_len);
 bool wifi_start_service_ap_fallback();
 void wifi_stop_service_ap();
 bool wifi_service_ap_active();

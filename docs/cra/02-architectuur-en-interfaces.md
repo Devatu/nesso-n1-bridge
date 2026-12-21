@@ -27,7 +27,7 @@ Modbus TCP client ──► 1 warmtepomp (IP/port/unit uit NVS; registers compil
 | Zone | Inhoud | Vertrouwen |
 |---|---|---|
 | Zigbee mesh | Shelly + optionele routers | Alleen allowlisted EUI-64 mag acties; short address alleen onvoldoende |
-| LAN | STA, lokale HTTP-portal, Modbus | Geen inbound WAN; portal auth + CSRF |
+| LAN | STA, Modbus | Geen inbound WAN; geen HTTP-portal |
 | BLE (tijdelijk) | Wi-Fi provisioning | Alleen service/fysiek; Sec≠0 + PoP; daarna BLE uit |
 | Internet (outbound) | HTTPS update-check | Signed manifest; geen device GitHub-token |
 | Device NVS | Wi-Fi, heatpump, registry | Atomische writes; geen secrets in logs |
@@ -37,7 +37,7 @@ Modbus TCP client ──► 1 warmtepomp (IP/port/unit uit NVS; registers compil
 | Interface | Richting | Protocol | Doel |
 |---|---|---|---|
 | Zigbee 802.15.4 | in/out | ZCL On/Off, Level, Scenes | Knop-events |
-| Wi-Fi STA | out/in LAN | IP | Modbus + portal + OTA check |
+| Wi-Fi STA | out/in LAN | IP | Modbus + OTA check |
 | BLE | tijdelijk | Espressif wifi_prov | Wi-Fi credentials |
 | Modbus TCP | out | FC allowlist | Warmtepomp-acties |
 | HTTPS | out | TLS | OTA manifest/assets |

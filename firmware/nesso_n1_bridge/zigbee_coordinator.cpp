@@ -6,6 +6,7 @@
 #include "modbus_client.h"
 #include "shelly_decoder.h"
 #include "wifi_manager.h"
+#include <list>
 #include <stdio.h>
 #include <string.h>
 
@@ -34,7 +35,54 @@ static bool g_start_pending = false;
 static bool g_start_failed = false;
 static bool g_start_task_launched = false;
 static uint32_t g_join_until_ms = 0;
+static uint32_t g_bind_until_ms = 0;
+static uint32_t g_start_wait_ms = 0;
 static char g_last_event[48] = "";
+
+#if NESSO_ENABLE_HW
+/* Neighbor-scan draaide elke 2s en stuurde opnieuw 12 bind-reqs. Dat overbelast
+ * de C6-radio, laat STA vallen en kan rebooten naar home "Geen Wi-Fi". */
+struct BindAttempt {
+  uint16_t short_addr;
+  uint32_t last_ms;
+  uint8_t tries;
+};
+static BindAttempt g_bind_attempts[NESSO_MAX_SHELLY_SLOTS];
+static uint8_t g_bind_attempt_n = 0;
+
+static void reset_bind_attempts() {
+  memset(g_bind_attempts, 0, sizeof(g_bind_attempts));
+  g_bind_attempt_n = 0;
+}
+
+static bool should_send_bind(uint16_t short_addr) {
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < g_bind_attempt_n; ++i) {
+    if (g_bind_attempts[i].short_addr != short_addr) {
+      continue;
+    }
+    if (g_bind_attempts[i].tries >= 3) {
+      return false;
+    }
+    if ((now - g_bind_attempts[i].last_ms) < 15000UL) {
+      return false;
+    }
+    g_bind_attempts[i].last_ms = now;
+    g_bind_attempts[i].tries++;
+    return true;
+  }
+  if (g_bind_attempt_n < NESSO_MAX_SHELLY_SLOTS) {
+    g_bind_attempts[g_bind_attempt_n].short_addr = short_addr;
+    g_bind_attempts[g_bind_attempt_n].last_ms = now;
+    g_bind_attempts[g_bind_attempt_n].tries = 1;
+    g_bind_attempt_n++;
+    return true;
+  }
+  return false;
+}
+#else
+static void reset_bind_attempts() {}
+#endif
 
 #if NESSO_ENABLE_HW
 /* Light EP so Shelly remotes can bind and send On/Off / Level / Scenes. */
@@ -72,6 +120,28 @@ class NessoShellyTargetLight : public ZigbeeDimmableLight {
     if (try_enroll_during_join(&eui)) {
       set_last_event("join: knop gezien");
     }
+    /* Track as bound so enroll_from_bound_devices / UI see it. */
+    bool already = false;
+    std::list<zb_device_params_t *> bound = getBoundDevices();
+    for (zb_device_params_t *existing : bound) {
+      if (existing != nullptr && existing->short_addr == short_addr) {
+        already = true;
+        break;
+      }
+    }
+    if (!already) {
+      zb_device_params_t *dev = (zb_device_params_t *)malloc(sizeof(zb_device_params_t));
+      if (dev != nullptr) {
+        memset(dev, 0, sizeof(*dev));
+        dev->endpoint = 1;
+        dev->short_addr = short_addr;
+        memcpy(dev->ieee_addr, ieee, 8);
+        addBoundDevice(dev);
+      }
+    }
+    if (!should_send_bind(short_addr)) {
+      return;
+    }
     static const uint16_t clusters[] = {
         ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
         ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL,
@@ -90,15 +160,7 @@ class NessoShellyTargetLight : public ZigbeeDimmableLight {
         bind_req.req_dst_addr = short_addr;
         esp_zb_zdo_device_bind_req(&bind_req, &NessoShellyTargetLight::bindCbWrapper, this);
       }
-    }
-    /* Track as bound so enroll_from_bound_devices / UI see it. */
-    zb_device_params_t *dev = (zb_device_params_t *)malloc(sizeof(zb_device_params_t));
-    if (dev != nullptr) {
-      memset(dev, 0, sizeof(*dev));
-      dev->endpoint = 1;
-      dev->short_addr = short_addr;
-      memcpy(dev->ieee_addr, ieee, 8);
-      addBoundDevice(dev);
+      delay(8);
     }
     LOG_I("zigbee", "bind reqs sent short=0x%04x (EP1-4 OnOff/Level/Scenes)", short_addr);
   }
@@ -171,16 +233,19 @@ static void apply_zb_tx_power() {
 }
 #endif
 
+static bool window_open_now(const uint32_t *until_ms) {
+  if (until_ms == nullptr || *until_ms == 0) {
+    return false;
+  }
+  return (int32_t)(millis() - *until_ms) < 0;
+}
+
 static bool join_open_now() {
-  if (g_join_until_ms == 0) {
-    return false;
-  }
-  const uint32_t now = millis();
-  if ((int32_t)(now - g_join_until_ms) >= 0) {
-    g_join_until_ms = 0;
-    return false;
-  }
-  return true;
+  return window_open_now(&g_join_until_ms);
+}
+
+static bool bind_open_now() {
+  return window_open_now(&g_bind_until_ms);
 }
 
 static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out, Eui64 *eui,
@@ -198,7 +263,7 @@ static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out
 
   if (addr.addr_type == ESP_ZB_ZCL_ADDR_TYPE_IEEE) {
     memcpy(eui->bytes, addr.u.ieee_addr, 8);
-    const bool ok = !eui64_is_zero(eui);
+    const bool ok = !eui64_is_invalid(eui);
     if (resolved) {
       *resolved = ok;
     }
@@ -212,7 +277,7 @@ static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out
   esp_zb_ieee_addr_t ieee = {0};
   if (esp_zb_ieee_address_by_short(short_addr, ieee) == ESP_OK) {
     memcpy(eui->bytes, ieee, 8);
-    const bool ok = !eui64_is_zero(eui);
+    const bool ok = !eui64_is_invalid(eui);
     if (resolved) {
       *resolved = ok;
     }
@@ -222,10 +287,10 @@ static bool eui_from_zcl_addr(const esp_zb_zcl_addr_t &addr, uint16_t *short_out
 }
 
 static bool try_enroll_during_join(const Eui64 *eui) {
-  if (g_reg == nullptr || eui == nullptr || eui64_is_zero(eui)) {
+  if (g_reg == nullptr || eui == nullptr || eui64_is_invalid(eui)) {
     return false;
   }
-  if (!join_open_now()) {
+  if (!join_open_now() && !bind_open_now()) {
     return false;
   }
   if (registry_is_authorized_shelly(g_reg, eui) || registry_is_router(g_reg, eui)) {
@@ -245,7 +310,7 @@ static bool try_enroll_during_join(const Eui64 *eui) {
 }
 
 static void enroll_from_bound_devices() {
-  if (!join_open_now() || g_reg == nullptr) {
+  if ((!join_open_now() && !bind_open_now()) || g_reg == nullptr) {
     return;
   }
   std::list<zb_device_params_t *> devices = g_zb_light.getBoundDevices();
@@ -261,33 +326,70 @@ static void enroll_from_bound_devices() {
 
 /* Fallback: catch children that joined even if match-desc missed them. */
 static void enroll_from_neighbors() {
-  if (!join_open_now() || g_reg == nullptr) {
+  if ((!join_open_now() && !bind_open_now()) || g_reg == nullptr) {
     return;
   }
   esp_zb_nwk_info_iterator_t it = ESP_ZB_NWK_INFO_ITERATOR_INIT;
   esp_zb_nwk_neighbor_info_t nbr;
   while (esp_zb_nwk_get_next_neighbor(&it, &nbr) == ESP_OK) {
-    if (nbr.relationship != ESP_ZB_NWK_RELATIONSHIP_CHILD &&
-        nbr.relationship != ESP_ZB_NWK_RELATIONSHIP_UNAUTHENTICATED_CHILD) {
+    if (nbr.relationship != ESP_ZB_NWK_RELATIONSHIP_CHILD) {
+      continue;
+    }
+    /* Alleen IEEE uit de adresmap: neighbor-bytes kunnen omgekeerd of incompleet zijn. */
+    esp_zb_ieee_addr_t ieee = {0};
+    if (esp_zb_ieee_address_by_short(nbr.short_addr, ieee) != ESP_OK) {
       continue;
     }
     Eui64 eui;
-    memcpy(eui.bytes, nbr.ieee_addr, 8);
-    if (eui64_is_zero(&eui)) {
+    memcpy(eui.bytes, ieee, 8);
+    if (eui64_is_invalid(&eui)) {
       continue;
     }
-    if (try_enroll_during_join(&eui)) {
-      LOG_I("zigbee", "neighbor child enrolled short=0x%04x lqi=%u", nbr.short_addr, nbr.lqi);
-      g_zb_light.bindRemoteClusters(nbr.short_addr, nbr.ieee_addr);
+    const bool enrolled_now = join_open_now() && try_enroll_during_join(&eui);
+    if (enrolled_now || registry_is_authorized_shelly(g_reg, &eui)) {
+      if (enrolled_now) {
+        LOG_I("zigbee", "neighbor child enrolled short=0x%04x lqi=%u", nbr.short_addr, nbr.lqi);
+      }
+      g_zb_light.bindRemoteClusters(nbr.short_addr, ieee);
     }
   }
+}
+
+static void finish_bind_window() {
+  g_bind_until_ms = 0;
+  reset_bind_attempts();
+#if NESSO_ENABLE_HW
+  esp_zb_bdb_finding_binding_cancel_target(NESSO_ZB_LIGHT_EP);
+  wifi_sta_resume_after_join();
+  apply_zb_tx_power();
+#endif
+  set_last_event("bind klaar");
+  LOG_I("zigbee", "bind window closed");
+}
+
+static void start_bind_window() {
+  g_join_until_ms = 0;
+  reset_bind_attempts();
+#if NESSO_ENABLE_HW
+  wifi_sta_pause_for_join();
+  if (Zigbee.started()) {
+    Zigbee.closeNetwork();
+  }
+  const uint16_t fb_s = (uint16_t)NESSO_ZIGBEE_BIND_WINDOW_S;
+  const esp_err_t fb = esp_zb_bdb_finding_binding_start_target(NESSO_ZB_LIGHT_EP, fb_s);
+  LOG_I("zigbee", "bind F&B target ep=%u %us → %d", NESSO_ZB_LIGHT_EP, (unsigned)fb_s, (int)fb);
+#endif
+  g_bind_until_ms = millis() + (uint32_t)NESSO_ZIGBEE_BIND_WINDOW_S * 1000UL;
+  set_last_event("bind: 2x+vasthouden");
+  LOG_I("zigbee", "bind open %u s — per knop 2x kort + vasthouden",
+        (unsigned)NESSO_ZIGBEE_BIND_WINDOW_S);
 }
 
 static void handle_button_pipeline(ButtonEvent *ev) {
   if (ev == nullptr || g_reg == nullptr || g_dedup == nullptr) {
     return;
   }
-  if (join_open_now() && ev->source_ieee_resolved) {
+  if ((join_open_now() || bind_open_now()) && ev->source_ieee_resolved) {
     try_enroll_during_join(&ev->source);
   }
 
@@ -439,8 +541,9 @@ bool zigbee_coordinator_begin(DeviceRegistry *reg, EventDedup *dedup, AppConfigS
     return true;
   }
 
-  /* Only start after Wi-Fi STA is connected. Never block the UI loop. */
+  /* Prefer STA first for coex, but buttons must work if Wi-Fi stays down. */
   g_start_pending = true;
+  g_start_wait_ms = millis();
   g_running = false;
   set_last_event("wacht op Wi-Fi");
   LOG_I("zigbee", "waiting for Wi-Fi before Zigbee (ESP32-C6 coex=C1)");
@@ -459,10 +562,12 @@ void zigbee_coordinator_poll() {
   }
 
   if (g_start_pending && !g_running && !g_start_failed && !g_start_task_launched) {
-    if (wifi_sta_connected()) {
+    const bool wifi_ok = wifi_sta_connected();
+    const bool waited = (millis() - g_start_wait_ms) >= 12000UL;
+    if (wifi_ok || waited) {
       g_start_task_launched = true;
       set_last_event("Zigbee starten…");
-      LOG_I("zigbee", "Wi-Fi up — launching Zigbee task");
+      LOG_I("zigbee", "%s — launching Zigbee task", wifi_ok ? "Wi-Fi up" : "Wi-Fi timeout");
       /* Separate task: Zigbee.begin() can block ~tens of seconds. */
       xTaskCreate(zigbee_start_task, "zb_start", 8192, nullptr, 1, nullptr);
     }
@@ -473,18 +578,15 @@ void zigbee_coordinator_poll() {
   }
   if (g_join_until_ms != 0 && !join_open_now()) {
     LOG_I("zigbee", "join window ended");
-    g_join_until_ms = 0;
-#if NESSO_ENABLE_HW
-    esp_zb_bdb_finding_binding_cancel_target(NESSO_ZB_LIGHT_EP);
-    wifi_sta_set_join_tx_low(false);
-    wifi_sta_set_hold_off(false);
-    wifi_sta_ensure();
-#endif
-    set_last_event("join gesloten");
+    zigbee_close_join();
+  }
+  if (g_bind_until_ms != 0 && !bind_open_now()) {
+    LOG_I("zigbee", "bind window ended");
+    finish_bind_window();
   }
   static uint32_t last_bind_scan_ms = 0;
   const uint32_t now = millis();
-  if (join_open_now() && (now - last_bind_scan_ms) > 2000) {
+  if ((join_open_now() || bind_open_now()) && (now - last_bind_scan_ms) > 2000) {
     last_bind_scan_ms = now;
     enroll_from_bound_devices();
     enroll_from_neighbors();
@@ -506,11 +608,12 @@ bool zigbee_open_join(uint8_t seconds) {
     LOG_W("zigbee", "open_join refused (running=%d paused=%d)", g_running ? 1 : 0, g_paused ? 1 : 0);
     return false;
   }
-  wifi_sta_set_hold_off(true); /* stop Wi-Fi reconnect thrash during pairing */
+  g_bind_until_ms = 0;
+  reset_bind_attempts();
+  wifi_sta_pause_for_join(); /* STA blijft verbonden; alleen TX lager tijdens join */
   soften_brownout_for_rf();
-  wifi_sta_set_join_tx_low(true);
   apply_zb_tx_power();
-  delay(30); /* let PA settle before permit-join beacon burst */
+  delay(80); /* let Wi-Fi PA drop before permit-join beacon burst */
   Zigbee.openNetwork(seconds);
   /* Shelly needs F&B target (or our auto-bind) after join; BDB min duration is 180s. */
   const uint16_t fb_s =
@@ -529,18 +632,72 @@ bool zigbee_open_join(uint8_t seconds) {
 }
 
 void zigbee_close_join() {
+  const bool had_join = (g_join_until_ms != 0) || join_open_now();
   g_join_until_ms = 0;
 #if NESSO_ENABLE_HW
-  esp_zb_bdb_finding_binding_cancel_target(NESSO_ZB_LIGHT_EP);
   if (Zigbee.started()) {
     Zigbee.closeNetwork();
   }
-  wifi_sta_set_join_tx_low(false);
-  wifi_sta_set_hold_off(false);
-  wifi_sta_ensure(); /* restore STA gently after pairing window */
+#endif
+  if (had_join && g_reg != nullptr && registry_shelly_count(g_reg) > 0) {
+    start_bind_window();
+    return;
+  }
+#if NESSO_ENABLE_HW
+  esp_zb_bdb_finding_binding_cancel_target(NESSO_ZB_LIGHT_EP);
+  wifi_sta_resume_after_join();
 #endif
   set_last_event("join gesloten");
   LOG_I("zigbee", "join closed");
+}
+
+bool zigbee_open_bind() {
+#if NESSO_ENABLE_HW
+  if (!g_running || g_paused || !Zigbee.started()) {
+    LOG_W("zigbee", "open_bind refused (running=%d paused=%d)", g_running ? 1 : 0, g_paused ? 1 : 0);
+    return false;
+  }
+  if (g_reg == nullptr || registry_shelly_count(g_reg) == 0) {
+    set_last_event("eerst join openen");
+    return false;
+  }
+  g_join_until_ms = 0;
+  wifi_sta_pause_for_join();
+  soften_brownout_for_rf();
+  apply_zb_tx_power();
+  start_bind_window();
+  return true;
+#else
+  return false;
+#endif
+}
+
+void zigbee_close_bind() {
+  finish_bind_window();
+}
+
+bool zigbee_bind_is_open() {
+#if NESSO_ENABLE_HW
+  return bind_open_now();
+#else
+  return false;
+#endif
+}
+
+uint32_t zigbee_bind_remaining_s() {
+  if (!bind_open_now()) {
+    return 0;
+  }
+  const uint32_t now = millis();
+  return (g_bind_until_ms - now + 999UL) / 1000UL;
+}
+
+bool zigbee_pairing_busy() {
+  return zigbee_join_is_open() || zigbee_bind_is_open();
+}
+
+const char *zigbee_last_event() {
+  return g_last_event;
 }
 
 bool zigbee_join_is_open() {
@@ -566,8 +723,9 @@ uint32_t zigbee_join_remaining_s() {
 void zigbee_pause() {
   g_paused = true;
   g_join_until_ms = 0;
+  g_bind_until_ms = 0;
 #if NESSO_ENABLE_HW
-  wifi_sta_set_hold_off(false);
+  wifi_sta_resume_after_join();
   if (Zigbee.started()) {
     Zigbee.closeNetwork();
     Zigbee.stop();
@@ -598,6 +756,23 @@ int zigbee_shelly_count() {
   return g_reg ? registry_shelly_count(g_reg) : 0;
 }
 
+bool zigbee_shelly_slot_occupied(uint8_t index) {
+  return g_reg != nullptr && index < NESSO_MAX_SHELLY_SLOTS && g_reg->shelly[index].occupied;
+}
+
+bool zigbee_shelly_slot_label(uint8_t index, char *out, size_t out_len) {
+  if (out == nullptr || out_len == 0) {
+    return false;
+  }
+  out[0] = '\0';
+  if (!zigbee_shelly_slot_occupied(index)) {
+    return false;
+  }
+  const char *label = g_reg->shelly[index].label[0] ? g_reg->shelly[index].label : "Knop";
+  snprintf(out, out_len, "%s", label);
+  return true;
+}
+
 bool zigbee_remove_shelly_index(uint8_t index) {
   if (g_reg == nullptr || index >= NESSO_MAX_SHELLY_SLOTS) {
     return false;
@@ -614,47 +789,4 @@ bool zigbee_remove_shelly_index(uint8_t index) {
 #endif
   set_last_event("knop verwijderd");
   return true;
-}
-
-void zigbee_format_status_json(char *buf, size_t buflen) {
-  if (buf == nullptr || buflen < 32) {
-    return;
-  }
-  const int count = zigbee_shelly_count();
-  int n = snprintf(buf, buflen,
-                   "{\"running\":%s,\"join_open\":%s,\"join_remaining_s\":%u,\"shelly_count\":%d,"
-                   "\"last_event\":\"%s\",\"shellys\":[",
-                   zigbee_is_running() ? "true" : "false", zigbee_join_is_open() ? "true" : "false",
-                   (unsigned)zigbee_join_remaining_s(), count, g_last_event[0] ? g_last_event : "");
-  if (n < 0 || (size_t)n >= buflen) {
-    buf[0] = '\0';
-    return;
-  }
-  size_t used = (size_t)n;
-  if (g_reg != nullptr) {
-    for (int i = 0; i < NESSO_MAX_SHELLY_SLOTS; ++i) {
-      if (!g_reg->shelly[i].occupied) {
-        continue;
-      }
-      const Eui64 *e = &g_reg->shelly[i].eui;
-      char eui_str[28];
-      snprintf(eui_str, sizeof(eui_str), "%02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X", e->bytes[7],
-               e->bytes[6], e->bytes[5], e->bytes[4], e->bytes[3], e->bytes[2], e->bytes[1],
-               e->bytes[0]);
-      const char *comma = (used > 0 && buf[used - 1] == '[') ? "" : ",";
-      int m = snprintf(buf + used, buflen - used,
-                       "%s{\"index\":%d,\"label\":\"%s\",\"eui\":\"%s\",\"enabled\":%s}", comma, i,
-                       g_reg->shelly[i].label[0] ? g_reg->shelly[i].label : "Knop", eui_str,
-                       g_reg->shelly[i].enabled ? "true" : "false");
-      if (m < 0 || (size_t)m >= buflen - used) {
-        break;
-      }
-      used += (size_t)m;
-    }
-  }
-  if (used + 2 < buflen) {
-    buf[used++] = ']';
-    buf[used++] = '}';
-    buf[used] = '\0';
-  }
 }

@@ -9,7 +9,7 @@
 
 ## Provisioning
 - Service AP is standaard uit; opent alleen na fysieke actie, sluit bij timeout/succes.
-- QR toont juiste tijdelijke credentials; portal vereist authenticatie; CSRF en session expiry testen.
+- QR toont juiste tijdelijke credentials; warmtepomp IP/poort/unit ID zijn op het Nesso-scherm in te stellen; er is geen HTTP-portal.
 - Ongeldige Wi-Fi-instellingen vernietigen bestaande werkende configuratie niet.
 - Zigbee permit-join sluit op tijd; onverwachte joins detecteren/verwijderen volgens stackmogelijkheden.
 

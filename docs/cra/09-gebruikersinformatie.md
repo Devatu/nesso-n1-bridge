@@ -31,20 +31,21 @@
 5. Bij succes verdwijnt BLE-setup; Nesso verbindt als station.  
 6. Zigbee-knoppen zijn tijdens BLE-setup tijdelijk niet beschikbaar.
 
-## Warmtepomp koppelen (lokale portal)
+## Warmtepomp koppelen (Nesso-scherm)
 
-1. Zoek het IP van de Nesso op je LAN (router/DHCP).  
-2. Open `http://<nesso-ip>/` op een LAN-PC.  
-3. Log in (lokale credentials – **TODO** productiewaarden).  
-4. Vul warmtepomp **IPv4**, **TCP-poort**, **unit ID** in.  
-5. Modbus-registers zijn vast in firmware; niet via portal wijzigbaar.
+1. Open **Menu** (KEY1 of KEY2) → **Warmtepomp**.  
+2. Kies IP, poort of unit ID.  
+3. Voer cijfers in met het touchscreen, of KEY2 = volgend cijfer en KEY1 = +1.  
+4. Bevestig het veld, kies **Opslaan**.  
+5. Modbus-registers zijn vast in firmware; niet via het scherm wijzigbaar.
 
 ## Shelly koppelen
 
-1. Activeer service/pairing (portal of KEY – **TODO** exacte UI).  
-2. Op Shelly: 5× knop voor Zigbee join (zie Shelly-docs).  
-3. Bevestig EUI in allowlist (max 5).  
-4. Sluit pairingvenster (≤120 s).
+1. Menu → **Zigbee-knoppen** → **Join openen**. Wi-Fi blijft verbonden.  
+2. Op Shelly: 5× knop voor Zigbee join (zie Shelly-docs). Groen = op het netwerk.  
+3. Daarna per knop Find & Bind: 2× kort + vasthouden tot paars, wacht op groen. Later opnieuw: **Binden**.  
+4. Maximaal 5 knoppen. Kies **Wis 1 …** en bevestig met de groene knop.  
+5. Groene knop sluit join of bind. Knopdrukken verschijnen onderaan het scherm.
 
 ## Updates
 

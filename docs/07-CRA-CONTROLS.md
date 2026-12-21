@@ -19,7 +19,7 @@ Referentiekader: EU Cyber Resilience Act (Verordening (EU) 2024/2847), Annex I e
 | Geen bekende exploiteerbare vulns bij release | CI, dependency review, release gate, SBOM | TODO CI |
 | Secure by default + reset naar veilige staat | Geen open Zigbee-join; BLE alleen na fysieke trigger; factory/service reset procedure | Deels ontwerp |
 | Security updates (secure distributie; waar van toepassing automatisch) | Verplichte OTA-check boot+24u; signed manifest; A/B + rollback; offline Zigbee/Modbus blijft werken | Ontwerp + scaffold |
-| Bescherming tegen onbevoegde toegang | BLE Sec≠0 + PoP; lokale portal auth/CSRF; EUI-64 allowlist; geen free registers | Ontwerp |
+| Bescherming tegen onbevoegde toegang | BLE Sec≠0 + PoP; fysieke UI voor heatpump-config; EUI-64 allowlist; geen free registers | Ontwerp |
 | Confidentialiteit / integriteit data | Geen secrets in logs; NVS atomisch; TLS naar updatehost; PoP niet gelogd | Ontwerp |
 | Minimaliseer attack surface | Geen inbound WAN; geen cloud; SoftAP niet primair; BLE na provision uit | Ontwerp |
 | Beperk impact van incidenten | Fail-safe Modbus; dedup; OTA rollback; knoppad offline | Ontwerp |
@@ -71,7 +71,7 @@ Kort: signed manifest, board/product/channel checks, monotone `security_version`
 ## Dossier (SharePoint) – minimale inhoud
 
 1. Productbeschrijving + intended use  
-2. Architectuur / trust boundaries (BLE, LAN portal, Zigbee, Modbus, OTA)  
+2. Architectuur / trust boundaries (BLE, device-UI, Zigbee, Modbus, OTA)  
 3. Componenten + SBOM + leveranciers (Arduino, Espressif, Shelly, app)  
 4. Cybersecurity risk assessment + Annex I mapping (dit document als start)  
 5. Secure development / source traceability (GitHub)  

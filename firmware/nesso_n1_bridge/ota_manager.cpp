@@ -103,7 +103,7 @@ void ota_init(OtaStatus *st, uint32_t now_ms) {
   st->state = OTA_IDLE;
   st->availability = OTA_AVAIL_UNKNOWN;
   st->last_check_ms = 0;
-  /* Niet meteen na boot: HTTPS-check blokkeert anders UI/portal/knoppen. */
+  /* Niet meteen na boot: HTTPS-check blokkeert anders UI/knoppen. */
   st->next_check_ms = now_ms + 6UL * 3600UL * 1000UL;
   st->auto_apply = true;
   copy_version(st->current_version, sizeof(st->current_version), NESSO_FW_VERSION);

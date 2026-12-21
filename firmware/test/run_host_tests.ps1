@@ -16,7 +16,7 @@ $sources = @(
     (Join-Path $bridge "action_table.cpp"),
     (Join-Path $bridge "action_dispatcher.cpp"),
     (Join-Path $bridge "heatpump_config.cpp"),
-    (Join-Path $bridge "portal_api.cpp"),
+    (Join-Path $bridge "heatpump_editor.cpp"),
     (Join-Path $bridge "ota_manifest.cpp"),
     (Join-Path $bridge "ota_manager.cpp")
 )

@@ -396,7 +396,7 @@ ModbusResult modbus_probe(uint16_t *out_mode_or_null) {
     last = read_holding_u16_unit(NESSO_MB_HOLD_VENTILATION, units[i], &mode);
     if (last == MB_OK) {
       if (units[i] != g_target.unit_id) {
-        LOG_W("modbus", "antwoord op unit=%u (portal=%u) — zet unit-ID in portal", units[i],
+        LOG_W("modbus", "antwoord op unit=%u (ingesteld=%u) — zet unit-ID via menu Warmtepomp", units[i],
               g_target.unit_id);
       }
       if (out_mode_or_null) {

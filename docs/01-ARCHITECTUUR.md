@@ -3,7 +3,7 @@
 ## Datastroom
 Shelly #1..#5 (Zigbee sleepy end devices) → Zigbee coordinator Nesso N1 (evt. via Zigbee routers) → **authenticate source** → normalize button event → deduplicate/rate limit → compile-time `ActionTable` → Modbus TCP client → één warmtepomp.
 
-Geen direct Modbus-pad vanuit HTTP portal, Zigbee router, update server of ongeautoriseerde Zigbee nodes.
+Geen direct Modbus-pad vanuit Zigbee router, update server of ongeautoriseerde Zigbee nodes.
 
 ## Modules
 - `app`: lifecycle, event loop, watchdog, startup checks.
@@ -16,8 +16,8 @@ Geen direct Modbus-pad vanuit HTTP portal, Zigbee router, update server of ongea
 - `wifi_manager`: STA credentials, connection/reconnect; SoftAP is fallback only with Zigbee paused.
 - `ble_provision`: one-time Wi-Fi setup via Espressif WiFiProv BLE + PoP; Zigbee paused during session; BLE memory freed after.
 - `heatpump_config`: validated IPv4, TCP port, unit ID (0–247); no free registers.
-- `installer_portal`: authenticated **local LAN** HTTP after STA; heatpump IP/port/unit ID, pairing, status, OTA status; no cloud; no register editor.
-- `display_ui`: status, PoP/QR for BLE provision, service mode; hardware-abstracted.
+- `display_ui`: status, PoP/QR for BLE provision, heatpump IP/port/unit ID, Zigbee join/remove, OTA; touchscreen + KEY1/KEY2.
+- `heatpump_editor`: digit entry for the on-device installer screens.
 - `ota_manager`: A/B inactive slot, signed manifest, download, boot validation, rollback.
 - `storage`: config schema (Wi-Fi meta, heatpump, registry), atomic writes, no secrets in logs.
 - `telemetry`: local diagnostic log, no external dashboard.
@@ -31,12 +31,12 @@ Geen direct Modbus-pad vanuit HTTP portal, Zigbee router, update server of ongea
 ## Actiemapping
 Button 1→ACTION_1; 2→ACTION_2; 3→ACTION_3; 4→ACTION_4, regardless of which of the five Shellys sends it. Map ACTION_n to **owner-confirmed hardcoded** Modbus function/address/type/value. Specify whether click/hold/double click are ignored; default **single press only**, pending Shelly verification.
 
-## Provisioning en installerportal
+## Provisioning en installatie op het apparaat
 Zie `docs/06-PROVISIONING-PORTAL-OTA.md`.
 
 - **Wi-Fi eenmalig:** BLE provisioning (primair), niet SoftAP. SoftAP alleen als fallback met Zigbee gepauzeerd.
-- **Lokale portal:** na STA, alleen LAN. Configureert warmtepomp IP/poort/unit ID; geen Modbus-registereditor; geen cloud.
-- Service/re-provision: fysieke KEY1/KEY2. Zigbee joining alleen expliciet 120s. QR/PoP op display is weergave, geen auth-vervanging.
+- **Warmtepomp:** IP/poort/unit ID via Menu > Warmtepomp op het Nesso-scherm. Geen HTTP-portal; geen Modbus-registereditor; geen cloud.
+- Service/re-provision: fysieke KEY1/KEY2 en touchscreen. Zigbee joining alleen expliciet. QR/PoP op display is weergave, geen auth-vervanging.
 
 ## Repeater policy
 No hardcoded model allowlist needed; routers must join the same secure Zigbee network during commissioning. Persist identity; allow removal and network-key renewal procedure. Official compatibility list limited to tested models. Router messages cannot trigger Modbus; only source EUI-64 in Shelly registry may trigger actions.

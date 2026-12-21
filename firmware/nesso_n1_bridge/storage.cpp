@@ -63,12 +63,17 @@ bool storage_load(AppConfigStore *store) {
 
   /* Shelly/router registry blob (optional on older NVS). */
   registry_init(&store->registry);
+  int dropped = 0;
   const size_t reg_len = prefs.getBytesLength("registry");
   if (reg_len == sizeof(DeviceRegistry)) {
     DeviceRegistry tmp;
     if (prefs.getBytes("registry", &tmp, sizeof(tmp)) == sizeof(tmp)) {
       store->registry = tmp;
       store->registry.schema_version = NESSO_CONFIG_SCHEMA_VERSION;
+      dropped = registry_dedup_reversed(&store->registry);
+      if (dropped > 0) {
+        LOG_W("storage", "dropped %d reversed duplicate EUI(s)", dropped);
+      }
       LOG_I("storage", "registry restored shellys=%d", registry_shelly_count(&store->registry));
     }
   }
@@ -77,6 +82,9 @@ bool storage_load(AppConfigStore *store) {
   LOG_I("storage", "loaded schema=%u wifi=%d hp=%d shelly=%d", store->schema_version,
         store->wifi_provisioned ? 1 : 0, store->heatpump.configured ? 1 : 0,
         registry_shelly_count(&store->registry));
+  if (dropped > 0) {
+    storage_save(store);
+  }
   return true;
 #else
   LOG_W("storage", "scaffold: no NVS (HOST)");

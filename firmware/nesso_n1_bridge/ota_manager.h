@@ -62,7 +62,7 @@ bool ota_ingest_manifest_json(OtaStatus *st, const char *json);
 /* Handmatige/periodieke check: fetch (HW) of scaffold. */
 bool ota_check_now(OtaStatus *st);
 
-/* UI/portal: check zonder direct downloaden. */
+/* UI: check zonder direct downloaden. */
 bool ota_check_for_ui(OtaStatus *st);
 
 /* Start download naar inactive slot als UPDATE_AVAILABLE. */

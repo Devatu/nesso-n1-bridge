@@ -1,8 +1,8 @@
 #include "../nesso_n1_bridge/action_dispatcher.h"
 #include "../nesso_n1_bridge/heatpump_config.h"
+#include "../nesso_n1_bridge/heatpump_editor.h"
 #include "../nesso_n1_bridge/ota_manager.h"
 #include "../nesso_n1_bridge/ota_manifest.h"
-#include "../nesso_n1_bridge/portal_api.h"
 #include "../nesso_n1_bridge/shelly_decoder.h"
 
 #include <stdio.h>
@@ -89,6 +89,21 @@ static void test_registry_limits() {
   Eui64 zero;
   eui64_clear(&zero);
   EXPECT(!registry_enroll_shelly(&reg, &zero, "z"), "reject zero EUI");
+
+  DeviceRegistry revreg;
+  registry_init(&revreg);
+  Eui64 fwd = make_eui(0x44);
+  Eui64 rev;
+  eui64_reverse(&fwd, &rev);
+  EXPECT(registry_enroll_shelly(&revreg, &fwd, "fwd"), "enroll forward EUI");
+  EXPECT(!registry_enroll_shelly(&revreg, &rev, "rev"), "reject reversed duplicate");
+  EXPECT(registry_is_authorized_shelly(&revreg, &rev), "auth accepts reversed EUI");
+  EXPECT(registry_shelly_count(&revreg) == 1, "one slot after reverse dup");
+  EXPECT(registry_enroll_shelly(&revreg, &rev, "rev2") == false, "still one");
+  revreg.shelly[1] = revreg.shelly[0];
+  eui64_copy(&revreg.shelly[1].eui, &rev);
+  EXPECT(registry_dedup_reversed(&revreg) == 1, "boot dedup drops reverse");
+  EXPECT(registry_shelly_count(&revreg) == 1, "count after boot dedup");
 }
 
 static void test_dispatch_auth_and_dedup() {
@@ -169,28 +184,42 @@ static void test_heatpump_config() {
   EXPECT(heatpump_config_set(&cfg, "not-an-ip", 502, 1, nullptr) == HP_ERR_IPV4, "reject junk");
 }
 
-static void test_portal_api() {
-  EXPECT(portal_classify_path("GET", "/api/heatpump") == PORTAL_REQ_GET_HEATPUMP, "get hp");
-  EXPECT(portal_classify_path("PUT", "/api/heatpump") == PORTAL_REQ_PUT_HEATPUMP, "put hp");
-  EXPECT(portal_classify_path("GET", "/api/ota") == PORTAL_REQ_GET_OTA, "get ota");
-  EXPECT(portal_classify_path("POST", "/api/ota/check") == PORTAL_REQ_POST_OTA_CHECK, "ota check");
-  EXPECT(portal_classify_path("POST", "/api/ota/apply") == PORTAL_REQ_POST_OTA_APPLY, "ota apply");
-  EXPECT(portal_classify_path("POST", "/api/registers") == PORTAL_REQ_FORBIDDEN_REGISTERS,
-         "forbid registers");
-  EXPECT(portal_classify_path("POST", "/api/modbus/write") == PORTAL_REQ_FORBIDDEN_REGISTERS,
-         "forbid write");
-
-  PortalHeatpumpPut put;
-  EXPECT(portal_parse_heatpump_form("ipv4=10.0.0.8&port=502&unit_id=2&label=hp1", &put), "parse");
-  EXPECT(put.tcp_port == 502 && put.unit_id == 2, "fields");
+static void test_heatpump_editor() {
   HeatpumpConfig cfg;
   heatpump_config_clear(&cfg);
-  EXPECT(portal_apply_heatpump_put(&cfg, &put) == (int)HP_OK, "apply");
-  EXPECT(heatpump_config_is_ready(&cfg), "portal ready");
+  EXPECT(heatpump_config_set(&cfg, "10.0.0.8", 502, 2, "hp1") == HP_OK, "seed");
 
-  char json[160];
-  size_t n = portal_format_heatpump_json(&cfg, json, sizeof(json));
-  EXPECT(n > 0 && strstr(json, "10.0.0.8") != nullptr, "json");
+  HeatpumpEditor ed;
+  heatpump_editor_load(&ed, &cfg);
+  char ip[16];
+  heatpump_editor_format_ip(&ed, ip, sizeof(ip));
+  EXPECT(strcmp(ip, "10.0.0.8") == 0, "load ip");
+
+  heatpump_editor_begin_field(&ed, HP_EDIT_IP);
+  heatpump_editor_set_digit(&ed, 1);
+  heatpump_editor_set_digit(&ed, 9);
+  heatpump_editor_set_digit(&ed, 2);
+  heatpump_editor_format_ip(&ed, ip, sizeof(ip));
+  EXPECT(strcmp(ip, "192.0.0.8") == 0, "typed first octet");
+
+  heatpump_editor_begin_field(&ed, HP_EDIT_PORT);
+  heatpump_editor_set_digit(&ed, 0);
+  heatpump_editor_set_digit(&ed, 0);
+  heatpump_editor_set_digit(&ed, 5);
+  heatpump_editor_set_digit(&ed, 0);
+  heatpump_editor_set_digit(&ed, 2);
+  char port[8];
+  heatpump_editor_format_port(&ed, port, sizeof(port));
+  EXPECT(strcmp(port, "502") == 0, "typed port");
+
+  heatpump_editor_begin_field(&ed, HP_EDIT_UNIT);
+  heatpump_editor_set_digit(&ed, 0);
+  heatpump_editor_set_digit(&ed, 0);
+  heatpump_editor_set_digit(&ed, 7);
+  EXPECT(heatpump_editor_apply(&ed, &cfg, "hp1"), "apply editor");
+  EXPECT(heatpump_config_is_ready(&cfg), "editor ready");
+  EXPECT(strcmp(cfg.ipv4, "192.0.0.8") == 0, "saved ip");
+  EXPECT(cfg.tcp_port == 502 && cfg.unit_id == 7, "saved port/unit");
 }
 
 static void test_ota_manifest_policy() {
@@ -284,7 +313,7 @@ static void test_ota_version_check_and_ui() {
   EXPECT(st.state == OTA_UPDATE_AVAILABLE, "wait for apply");
 
   char json[256];
-  size_t n = portal_format_ota_json(&st, json, sizeof(json));
+  size_t n = ota_format_status_json(&st, json, sizeof(json));
   EXPECT(n > 0 && strstr(json, "\"update_available\":true") != nullptr, "ui json");
   EXPECT(strstr(json, "0.3.0") != nullptr, "remote in json");
 
@@ -298,7 +327,7 @@ int main() {
   test_dispatch_auth_and_dedup();
   test_action_table_ventilation();
   test_heatpump_config();
-  test_portal_api();
+  test_heatpump_editor();
   test_ota_manifest_policy();
   test_ota_version_check_and_ui();
   if (g_failed != 0) {
