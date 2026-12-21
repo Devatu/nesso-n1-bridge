@@ -18,8 +18,8 @@ void zigbee_pause();
 void zigbee_resume();
 bool zigbee_is_running();
 int zigbee_shelly_count();
+bool zigbee_shelly_slot_occupied(uint8_t index);
+bool zigbee_shelly_slot_label(uint8_t index, char *out, size_t out_len);
 bool zigbee_remove_shelly_index(uint8_t index);
-/* JSON status for portal; buf >= 512 recommended. */
-void zigbee_format_status_json(char *buf, size_t buflen);
 
 #endif

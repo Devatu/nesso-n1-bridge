@@ -28,8 +28,8 @@ Formele goedkeuring door producteigenaar/security officer: **OPEN**.
 | T1 | Wi-Fi credentials snifferen tijdens BLE | A1 | Sec≠0, PoP, timeout, fysieke start | M tot Sec2 bewezen |
 | T2 | Vreemde Zigbee knop stuurt Modbus | A2/A3 | EUI-64 allowlist; max 5; routers geen actie | L–M (HW test open) |
 | T3 | Short-address spoof / rejoin | A3 | Weiger zonder IEEE-resolutie | L–M |
-| T4 | LAN portal zonder auth / CSRF | A2 | Sessies, CSRF, LAN-only, timeout | M tot HW portal live |
-| T5 | Registermanipulatie via portal | A2 | Geen register-API | L |
+| T4 | Onbevoegde lokale herconfiguratie | A2 | Alleen fysieke UI; geen HTTP-portal | L |
+| T5 | Registermanipulatie via installer-UI | A2 | Geen register-editor | L |
 | T6 | Malicious OTA / downgrade | A4 | HTTPS, signature, security_version, A/B rollback | M tot signing live |
 | T7 | SoftAP+Zigbee RF-storing / misconfig | A3 | SoftAP niet primair; Zigbee pause bij BLE | L |
 | T8 | Secrets in logs | A1/A6 | Verbod in code/policy | L |
@@ -40,7 +40,7 @@ Formele goedkeuring door producteigenaar/security officer: **OPEN**.
 
 ## Risicoacceptatie
 
-Nog niet getekend. Aanbevolen na: hardware Zigbee/BLE-tests, portal-hardening review, eerste signed OTA dry-run.
+Nog niet getekend. Aanbevolen na: hardware Zigbee/BLE-tests, device-UI check, eerste signed OTA dry-run.
 
 ## Koppeling Annex I
 

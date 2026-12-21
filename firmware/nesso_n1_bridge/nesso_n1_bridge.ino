@@ -2,7 +2,7 @@
 #include "app_config.h"
 #include "ble_provision.h"
 #include "display_ui.h"
-#include "installer_portal.h"
+#include "heatpump_editor.h"
 #include "log.h"
 #include "modbus_client.h"
 #include "ota_manager.h"
@@ -26,7 +26,10 @@ enum UiScreen {
   UI_FACTORY_CONFIRM,
   UI_MODBUS_TEST,
   UI_ZIGBEE,
-  UI_BLE
+  UI_ZIGBEE_REMOVE,
+  UI_BLE,
+  UI_HEATPUMP,
+  UI_HEATPUMP_EDIT
 };
 
 /* Lijstvolgorde op testscherm: Uit, Gereduceerd, Normaal, Extra, Terug */
@@ -43,6 +46,10 @@ static UiScreen g_screen = UI_HOME;
 static uint8_t g_menu_index = 0;
 static uint8_t g_modbus_test_index = 0;
 static bool g_modbus_job_pending = false;
+static HeatpumpEditor g_hp_edit;
+static HeatpumpEditor g_hp_edit_snapshot;
+static uint8_t g_hp_row = 0;
+static uint8_t g_zb_remove_slot = 0;
 
 #if NESSO_ENABLE_HW
 static bool g_key1_latched = false;
@@ -52,7 +59,6 @@ static bool g_key2_latched = false;
 static void start_ble_wifi_provision(bool reset_creds) {
   LOG_I("app", "Wi-Fi provision via BLE");
   zigbee_pause();
-  portal_stop();
   ble_prov_set_reset_on_next_begin(reset_creds);
   if (ble_prov_begin(&g_ble, millis())) {
     g_service_mode = true;
@@ -72,7 +78,6 @@ static void start_normal_services() {
   if (heatpump_config_is_ready(&g_store.heatpump)) {
     modbus_set_target(&g_store.heatpump);
   }
-  portal_begin_with_store(&g_store.heatpump, &g_ota, &g_store);
   zigbee_coordinator_begin(&g_store.registry, &g_dedup, &g_store);
   g_screen = UI_HOME;
   display_show_home();
@@ -81,7 +86,6 @@ static void start_normal_services() {
 static void do_factory_reset() {
   LOG_W("app", "factory reset requested");
   display_show_status("Bezig met reset…");
-  portal_stop();
   wifi_erase_credentials();
   storage_factory_erase(); /* wis warmtepomp/Modbus + flags in NVS */
   storage_init_defaults(&g_store);
@@ -96,6 +100,87 @@ static void open_menu() {
   display_show_menu(g_menu_index);
 }
 
+static void open_heatpump_menu() {
+  heatpump_editor_load(&g_hp_edit, &g_store.heatpump);
+  g_hp_row = 0;
+  g_screen = UI_HEATPUMP;
+  display_show_heatpump(g_hp_row, &g_hp_edit, nullptr);
+}
+
+static void begin_heatpump_edit(HeatpumpEditorField field) {
+  g_hp_edit_snapshot = g_hp_edit;
+  heatpump_editor_begin_field(&g_hp_edit, field);
+  g_screen = UI_HEATPUMP_EDIT;
+  display_show_heatpump_edit(&g_hp_edit, nullptr);
+}
+
+static void finish_heatpump_edit(bool keep) {
+  if (!keep) {
+    g_hp_edit = g_hp_edit_snapshot;
+  }
+  g_screen = UI_HEATPUMP;
+  display_show_heatpump(g_hp_row, &g_hp_edit, nullptr);
+}
+
+static void save_heatpump_from_editor() {
+  HeatpumpConfig next = g_store.heatpump;
+  const char *label = g_store.heatpump.label[0] ? g_store.heatpump.label : nullptr;
+  if (!heatpump_editor_apply(&g_hp_edit, &next, label)) {
+    display_show_heatpump(g_hp_row, &g_hp_edit, "Ongeldig IP/poort/unit");
+    return;
+  }
+  if (!storage_save_heatpump(&g_store, &next)) {
+    display_show_heatpump(g_hp_row, &g_hp_edit, "Opslaan mislukt");
+    return;
+  }
+  display_bind_heatpump(&g_store.heatpump);
+  modbus_set_target(&g_store.heatpump);
+  display_show_heatpump(g_hp_row, &g_hp_edit, "Opgeslagen");
+}
+
+static void activate_heatpump_row() {
+  switch (g_hp_row) {
+  case 0:
+    begin_heatpump_edit(HP_EDIT_IP);
+    break;
+  case 1:
+    begin_heatpump_edit(HP_EDIT_PORT);
+    break;
+  case 2:
+    begin_heatpump_edit(HP_EDIT_UNIT);
+    break;
+  case 3:
+    save_heatpump_from_editor();
+    break;
+  default:
+    g_screen = UI_MENU;
+    display_show_menu(g_menu_index);
+    break;
+  }
+}
+
+static void heatpump_edit_next() {
+  const uint8_t digits = heatpump_editor_digit_count(&g_hp_edit);
+  if (g_hp_edit.cursor < digits) {
+    g_hp_edit.cursor++;
+  } else if (g_hp_edit.cursor == digits) {
+    g_hp_edit.cursor = (uint8_t)(digits + 1);
+  } else {
+    g_hp_edit.cursor = 0;
+  }
+  display_show_heatpump_edit(&g_hp_edit, nullptr);
+}
+
+static void heatpump_edit_activate() {
+  const uint8_t digits = heatpump_editor_digit_count(&g_hp_edit);
+  if (g_hp_edit.cursor < digits) {
+    heatpump_editor_inc_digit(&g_hp_edit);
+    display_show_heatpump_edit(&g_hp_edit, nullptr);
+    return;
+  }
+  finish_heatpump_edit(g_hp_edit.cursor == digits);
+}
+
 static void activate_menu_item() {
   switch (ui_menu_id_at(g_menu_index)) {
   case UI_MENU_HOME:
@@ -106,6 +191,9 @@ static void activate_menu_item() {
   case UI_MENU_WIFI:
     g_screen = UI_WIFI_CONFIRM;
     display_show_wifi_confirm();
+    break;
+  case UI_MENU_HEATPUMP:
+    open_heatpump_menu();
     break;
   case UI_MENU_UPDATE:
     g_ota.availability = OTA_AVAIL_CHECKING;
@@ -184,6 +272,82 @@ static void poll_modbus_ui_result() {
   display_show_modbus_test(g_modbus_test_index, line);
 }
 
+static void confirm_yes() {
+  if (g_screen == UI_WIFI_CONFIRM) {
+    start_ble_wifi_provision(true);
+  } else if (g_screen == UI_FACTORY_CONFIRM) {
+    do_factory_reset();
+  } else if (g_screen == UI_ZIGBEE_REMOVE) {
+    zigbee_remove_shelly_index(g_zb_remove_slot);
+    g_screen = UI_ZIGBEE;
+    display_show_zigbee();
+  }
+}
+
+static void confirm_no() {
+  if (g_screen == UI_ZIGBEE_REMOVE) {
+    g_screen = UI_ZIGBEE;
+    display_show_zigbee();
+    return;
+  }
+  g_screen = UI_MENU;
+  display_show_menu(g_menu_index);
+}
+
+static void handle_touch(const DisplayTouch *touch) {
+  if (touch == nullptr || touch->kind == DISPLAY_TOUCH_NONE) {
+    return;
+  }
+  if (g_screen == UI_MENU && touch->kind == DISPLAY_TOUCH_MENU_ROW) {
+    if (touch->value >= 0 && touch->value < (int16_t)UI_MENU_COUNT) {
+      g_menu_index = (uint8_t)touch->value;
+      activate_menu_item();
+    }
+    return;
+  }
+  if (g_screen == UI_HEATPUMP && touch->kind == DISPLAY_TOUCH_HEATPUMP_ROW) {
+    if (touch->value >= 0 && touch->value <= 4) {
+      g_hp_row = (uint8_t)touch->value;
+      activate_heatpump_row();
+    }
+    return;
+  }
+  if (g_screen == UI_HEATPUMP_EDIT) {
+    if (touch->kind == DISPLAY_TOUCH_DIGIT) {
+      if (g_hp_edit.cursor >= heatpump_editor_digit_count(&g_hp_edit)) {
+        g_hp_edit.cursor = 0;
+      }
+      heatpump_editor_set_digit(&g_hp_edit, (uint8_t)touch->value);
+      display_show_heatpump_edit(&g_hp_edit, nullptr);
+    } else if (touch->kind == DISPLAY_TOUCH_BACKSPACE) {
+      heatpump_editor_backspace(&g_hp_edit);
+      display_show_heatpump_edit(&g_hp_edit, nullptr);
+    } else if (touch->kind == DISPLAY_TOUCH_OK) {
+      finish_heatpump_edit(true);
+    } else if (touch->kind == DISPLAY_TOUCH_CANCEL) {
+      finish_heatpump_edit(false);
+    }
+    return;
+  }
+  if (g_screen == UI_ZIGBEE && touch->kind == DISPLAY_TOUCH_ZIGBEE_SLOT) {
+    if (touch->value >= 0 && zigbee_shelly_slot_occupied((uint8_t)touch->value)) {
+      g_zb_remove_slot = (uint8_t)touch->value;
+      g_screen = UI_ZIGBEE_REMOVE;
+      display_show_zigbee_remove_confirm(g_zb_remove_slot);
+    }
+    return;
+  }
+  if ((g_screen == UI_WIFI_CONFIRM || g_screen == UI_FACTORY_CONFIRM ||
+       g_screen == UI_ZIGBEE_REMOVE) &&
+      (touch->kind == DISPLAY_TOUCH_CONFIRM_YES || touch->kind == DISPLAY_TOUCH_CONFIRM_NO)) {
+    if (touch->kind == DISPLAY_TOUCH_CONFIRM_YES) {
+      confirm_yes();
+    } else {
+      confirm_no();
+    }
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(200);
@@ -234,6 +398,11 @@ void loop() {
     } else if (g_screen == UI_MODBUS_TEST) {
       g_modbus_test_index = (uint8_t)((g_modbus_test_index + 1) % 5);
       display_show_modbus_test(g_modbus_test_index, nullptr);
+    } else if (g_screen == UI_HEATPUMP) {
+      g_hp_row = (uint8_t)((g_hp_row + 1) % 5);
+      display_show_heatpump(g_hp_row, &g_hp_edit, nullptr);
+    } else if (g_screen == UI_HEATPUMP_EDIT) {
+      heatpump_edit_next();
     } else if (g_screen == UI_ZIGBEE) {
       /* Tijdens join niet wegnavigeren — dat brak pairing + voelde als "terug naar menu". */
       if (zigbee_join_is_open()) {
@@ -242,9 +411,9 @@ void loop() {
         g_screen = UI_MENU;
         display_show_menu(g_menu_index);
       }
-    } else if (g_screen == UI_WIFI_CONFIRM || g_screen == UI_FACTORY_CONFIRM) {
-      g_screen = UI_MENU;
-      display_show_menu(g_menu_index);
+    } else if (g_screen == UI_WIFI_CONFIRM || g_screen == UI_FACTORY_CONFIRM ||
+               g_screen == UI_ZIGBEE_REMOVE) {
+      confirm_no();
     } else {
       open_menu();
     }
@@ -258,6 +427,10 @@ void loop() {
       activate_menu_item();
     } else if (g_screen == UI_MODBUS_TEST) {
       activate_modbus_test();
+    } else if (g_screen == UI_HEATPUMP) {
+      activate_heatpump_row();
+    } else if (g_screen == UI_HEATPUMP_EDIT) {
+      heatpump_edit_activate();
     } else if (g_screen == UI_ZIGBEE) {
       if (zigbee_join_is_open()) {
         zigbee_close_join();
@@ -265,10 +438,9 @@ void loop() {
         zigbee_open_join((uint8_t)NESSO_ZIGBEE_JOIN_WINDOW_S);
       }
       display_show_zigbee();
-    } else if (g_screen == UI_WIFI_CONFIRM) {
-      start_ble_wifi_provision(true);
-    } else if (g_screen == UI_FACTORY_CONFIRM) {
-      do_factory_reset();
+    } else if (g_screen == UI_WIFI_CONFIRM || g_screen == UI_FACTORY_CONFIRM ||
+               g_screen == UI_ZIGBEE_REMOVE) {
+      confirm_yes();
     } else if (g_screen == UI_OTA) {
       if (g_ota.availability == OTA_AVAIL_UPDATE_AVAILABLE) {
         g_ota.state = OTA_DOWNLOAD;
@@ -284,6 +456,11 @@ void loop() {
     }
   } else if (!key1) {
     g_key1_latched = false;
+  }
+
+  DisplayTouch touch;
+  if (display_touch_poll(&touch)) {
+    handle_touch(&touch);
   }
 #else
   (void)g_service_mode;
@@ -319,7 +496,6 @@ void loop() {
     }
   }
   wifi_sta_poll();
-  portal_poll();
   modbus_poll();
   poll_modbus_ui_result();
   ota_poll(&g_ota, now);

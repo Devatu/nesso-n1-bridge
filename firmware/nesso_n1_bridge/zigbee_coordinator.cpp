@@ -598,6 +598,23 @@ int zigbee_shelly_count() {
   return g_reg ? registry_shelly_count(g_reg) : 0;
 }
 
+bool zigbee_shelly_slot_occupied(uint8_t index) {
+  return g_reg != nullptr && index < NESSO_MAX_SHELLY_SLOTS && g_reg->shelly[index].occupied;
+}
+
+bool zigbee_shelly_slot_label(uint8_t index, char *out, size_t out_len) {
+  if (out == nullptr || out_len == 0) {
+    return false;
+  }
+  out[0] = '\0';
+  if (!zigbee_shelly_slot_occupied(index)) {
+    return false;
+  }
+  const char *label = g_reg->shelly[index].label[0] ? g_reg->shelly[index].label : "Knop";
+  snprintf(out, out_len, "%s", label);
+  return true;
+}
+
 bool zigbee_remove_shelly_index(uint8_t index) {
   if (g_reg == nullptr || index >= NESSO_MAX_SHELLY_SLOTS) {
     return false;
@@ -614,47 +631,4 @@ bool zigbee_remove_shelly_index(uint8_t index) {
 #endif
   set_last_event("knop verwijderd");
   return true;
-}
-
-void zigbee_format_status_json(char *buf, size_t buflen) {
-  if (buf == nullptr || buflen < 32) {
-    return;
-  }
-  const int count = zigbee_shelly_count();
-  int n = snprintf(buf, buflen,
-                   "{\"running\":%s,\"join_open\":%s,\"join_remaining_s\":%u,\"shelly_count\":%d,"
-                   "\"last_event\":\"%s\",\"shellys\":[",
-                   zigbee_is_running() ? "true" : "false", zigbee_join_is_open() ? "true" : "false",
-                   (unsigned)zigbee_join_remaining_s(), count, g_last_event[0] ? g_last_event : "");
-  if (n < 0 || (size_t)n >= buflen) {
-    buf[0] = '\0';
-    return;
-  }
-  size_t used = (size_t)n;
-  if (g_reg != nullptr) {
-    for (int i = 0; i < NESSO_MAX_SHELLY_SLOTS; ++i) {
-      if (!g_reg->shelly[i].occupied) {
-        continue;
-      }
-      const Eui64 *e = &g_reg->shelly[i].eui;
-      char eui_str[28];
-      snprintf(eui_str, sizeof(eui_str), "%02X:%02X:%02X:%02X:%02X:%02X:%02X:%02X", e->bytes[7],
-               e->bytes[6], e->bytes[5], e->bytes[4], e->bytes[3], e->bytes[2], e->bytes[1],
-               e->bytes[0]);
-      const char *comma = (used > 0 && buf[used - 1] == '[') ? "" : ",";
-      int m = snprintf(buf + used, buflen - used,
-                       "%s{\"index\":%d,\"label\":\"%s\",\"eui\":\"%s\",\"enabled\":%s}", comma, i,
-                       g_reg->shelly[i].label[0] ? g_reg->shelly[i].label : "Knop", eui_str,
-                       g_reg->shelly[i].enabled ? "true" : "false");
-      if (m < 0 || (size_t)m >= buflen - used) {
-        break;
-      }
-      used += (size_t)m;
-    }
-  }
-  if (used + 2 < buflen) {
-    buf[used++] = ']';
-    buf[used++] = '}';
-    buf[used] = '\0';
-  }
 }

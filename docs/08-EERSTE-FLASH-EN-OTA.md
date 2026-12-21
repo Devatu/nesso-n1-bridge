@@ -119,12 +119,12 @@ Dat **is** A/B. Flash is 16 MB; bovenste ruimte blijft ongebruikt tot jullie lat
 
 ### C2. Devicegedrag (productcode)
 
-In `ota_manager` / `ota_manifest` / portal:
+In `ota_manager` / `ota_manifest` / display-UI:
 
 1. Boot + elke 24u ± jitter: HTTPS GET signed manifest (`NESSO_OTA_MANIFEST_URL`).  
 2. Checks: product, board, channel, `security_version`, SHA-256, signature.  
 3. Vergelijk `version` met `NESSO_FW_VERSION` (`ota_version_cmp` / `ota_remote_is_newer`).  
-4. **Auto-pad:** nieuw → download inactive slot. **UI-pad:** alleen markeren `update_available`; download via `POST /api/ota/apply` of install-knop.  
+4. **Auto-pad:** nieuw → download inactive slot. **UI-pad:** alleen markeren `update_available`; download via Menu > Software-update en de groene knop.  
 5. Reboot → `PENDING_VERIFY` selftest → commit of rollback.  
 6. Offline: Zigbee/Modbus blijven werken; UI toont `offline` / laatst gecontroleerd.
 
@@ -178,7 +178,8 @@ Zie `scripts/sign_manifest.md` (procedure). Scripts met echte keys volgen ná ke
 - eFuse Secure Boot / flash encryption / anti-rollback  
 - SoftAP terwijl Zigbee coordinator draait  
 - Productie-signing keys in de repo  
-- Vrije Modbus-registers in de portal  
+- Vrije Modbus-registers in de installer-UI  
+- HTTP-portal of mDNS-installatiepagina  
 - Claimen “CRA-conform” zonder DoC-tekst bridge + SBOM-uit-CI  
 
 ---

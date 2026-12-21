@@ -10,7 +10,7 @@
 ## Wanneer change control
 
 - Firmware releases (feature of security)  
-- Wijziging trust boundaries (BLE/portal/OTA/Zigbee/Modbus)  
+- Wijziging trust boundaries (BLE/device-UI/OTA/Zigbee/Modbus)  
 - Dependency upgrades met security-impact  
 - Signing key rotatie  
 - Product intended-use wijziging  

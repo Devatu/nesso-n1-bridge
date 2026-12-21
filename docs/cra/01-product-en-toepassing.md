@@ -13,13 +13,13 @@
 
 ## Korte beschrijving
 
-Lokale bridge-firmware op Arduino **Nesso N1** (ESP32-C6) die tot vijf Shelly **BLU RC Button 4 ZB** (Zigbee) koppelt aan **één** warmtepomp via **Modbus TCP**. Installatie en beheer gebeuren lokaal (BLE Wi-Fi-provisioning + LAN-portal). Firmware-updates via outbound HTTPS met cryptografische verificatie en A/B-rollback.
+Lokale bridge-firmware op Arduino **Nesso N1** (ESP32-C6) die tot vijf Shelly **BLU RC Button 4 ZB** (Zigbee) koppelt aan **één** warmtepomp via **Modbus TCP**. Installatie en beheer gebeuren lokaal (BLE Wi-Fi-provisioning + Nesso-scherm). Firmware-updates via outbound HTTPS met cryptografische verificatie en A/B-rollback.
 
 ## Beoogd gebruik (intended purpose)
 
 - Professionele installatie in gebouw-/HVAC-context.  
 - Zigbee-knoppen → vaste, allowlisted Modbus-acties op één LAN-warmtepomp.  
-- Installateur configureert Wi-Fi (BLE) en warmtepomp IP/poort/unit ID (lokale portal).  
+- Installateur configureert Wi-Fi (BLE) en warmtepomp IP/poort/unit ID (Nesso-scherm).  
 
 ## Systeemgrenzen (geen fysieke samenbouw)
 
@@ -36,7 +36,7 @@ Interfaces: Shelly↔Nesso = Zigbee; Nesso↔warmtepomp = Modbus TCP/LAN. Geen g
 ## Geen beoogd gebruik / misuse-grenzen
 
 - Geen cloud-dashboard, geen remote besturing, geen inbound WAN-poorten.  
-- Geen vrij bewerkbare Modbus-registers via portal of Zigbee.  
+- Geen vrij bewerkbare Modbus-registers via het scherm of Zigbee.  
 - Geen belofte van multi-warmtepomp of willekeurige Zigbee-apparaten buiten allowlist.  
 - Routers/repeaters mogen het mesh versterken maar geen Modbus-acties starten.
 
@@ -44,7 +44,7 @@ Interfaces: Shelly↔Nesso = Zigbee; Nesso↔warmtepomp = Modbus TCP/LAN. Geen g
 
 | Rol | Taken |
 |---|---|
-| Installateur | BLE Wi-Fi, portal heatpump-config, Zigbee pairing, service-reset |
+| Installateur | BLE Wi-Fi, scherm heatpump-config, Zigbee pairing, service-reset |
 | Gebouwgebruiker | Fysieke Shelly-knoppen (1–4) |
 | Fabrikant/maintainer | Signed releases, vulnerability handling (**OPEN:** contact) |
 

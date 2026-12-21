@@ -31,7 +31,7 @@ enum ModbusResult {
 /* Target host from NVS heatpump config; registers stay compile-time allowlist. */
 bool modbus_set_target(const HeatpumpConfig *cfg);
 bool modbus_has_target();
-void modbus_worker_begin(); /* FreeRTOS worker — houdt UI/portal responsive */
+void modbus_worker_begin(); /* FreeRTOS worker — houdt UI/knoppen responsive */
 
 bool modbus_ventilation_allowed(uint16_t value);
 

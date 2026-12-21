@@ -23,7 +23,7 @@ bool heatpump_parse_ipv4(const char *text, uint8_t out_octets[4]) {
   if (a > 255 || b > 255 || c > 255 || d > 255) {
     return false;
   }
-  /* Reject unspecified / broadcast-ish portal mistakes; loopback allowed for dry-run labs. */
+  /* Reject unspecified / broadcast-ish installer mistakes; loopback allowed for dry-run labs. */
   if (a == 0 || a == 255) {
     return false;
   }

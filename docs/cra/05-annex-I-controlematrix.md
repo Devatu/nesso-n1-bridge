@@ -19,7 +19,7 @@ Legenda status: **D** = ontwerp vastgelegd · **S** = scaffold/code · **T** = g
 | Reset naar oorspronkelijke veilige staat | Factory/service reset procedure | **TODO** procedure + code | O |
 | Security updates / secure distributie | Signed OTA A/B, check boot+24u | docs/02, ota_* | D/S |
 | Opt-out / postpone nuance | Geen permanente OTA-disable; postpone tijdens Modbus | docs/07-CRA-CONTROLS | D |
-| Onbevoegde toegang | PoP, portal auth, EUI allowlist | docs/06, authorization_* | D/S/T(host) |
+| Onbevoegde toegang | PoP, fysieke UI, EUI allowlist | docs/06, authorization_* | D/S/T(host) |
 | Vertrouwelijkheid | Geen secrets in logs; TLS OTA | policy + code comments | D |
 | Integriteit | Dedup, allowlist registers, image hash/sign | action_*, ota_manifest | D/S/T(host) |
 | Minimaliseer aanvalsoppervlak | Geen cloud/inbound WAN | architectuur | D |
