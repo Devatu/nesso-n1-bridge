@@ -36,6 +36,7 @@ static bool g_start_failed = false;
 static bool g_start_task_launched = false;
 static uint32_t g_join_until_ms = 0;
 static uint32_t g_bind_until_ms = 0;
+static uint32_t g_start_wait_ms = 0;
 static char g_last_event[48] = "";
 
 #if NESSO_ENABLE_HW
@@ -484,8 +485,9 @@ bool zigbee_coordinator_begin(DeviceRegistry *reg, EventDedup *dedup, AppConfigS
     return true;
   }
 
-  /* Only start after Wi-Fi STA is connected. Never block the UI loop. */
+  /* Prefer STA first for coex, but buttons must work if Wi-Fi stays down. */
   g_start_pending = true;
+  g_start_wait_ms = millis();
   g_running = false;
   set_last_event("wacht op Wi-Fi");
   LOG_I("zigbee", "waiting for Wi-Fi before Zigbee (ESP32-C6 coex=C1)");
@@ -504,10 +506,12 @@ void zigbee_coordinator_poll() {
   }
 
   if (g_start_pending && !g_running && !g_start_failed && !g_start_task_launched) {
-    if (wifi_sta_connected()) {
+    const bool wifi_ok = wifi_sta_connected();
+    const bool waited = (millis() - g_start_wait_ms) >= 12000UL;
+    if (wifi_ok || waited) {
       g_start_task_launched = true;
       set_last_event("Zigbee starten…");
-      LOG_I("zigbee", "Wi-Fi up — launching Zigbee task");
+      LOG_I("zigbee", "%s — launching Zigbee task", wifi_ok ? "Wi-Fi up" : "Wi-Fi timeout");
       /* Separate task: Zigbee.begin() can block ~tens of seconds. */
       xTaskCreate(zigbee_start_task, "zb_start", 8192, nullptr, 1, nullptr);
     }
@@ -588,6 +592,27 @@ void zigbee_close_join() {
 #endif
   set_last_event("join gesloten");
   LOG_I("zigbee", "join closed");
+}
+
+bool zigbee_open_bind() {
+#if NESSO_ENABLE_HW
+  if (!g_running || g_paused || !Zigbee.started()) {
+    LOG_W("zigbee", "open_bind refused (running=%d paused=%d)", g_running ? 1 : 0, g_paused ? 1 : 0);
+    return false;
+  }
+  if (g_reg == nullptr || registry_shelly_count(g_reg) == 0) {
+    set_last_event("eerst join openen");
+    return false;
+  }
+  g_join_until_ms = 0;
+  wifi_sta_pause_for_join();
+  soften_brownout_for_rf();
+  apply_zb_tx_power();
+  start_bind_window();
+  return true;
+#else
+  return false;
+#endif
 }
 
 void zigbee_close_bind() {

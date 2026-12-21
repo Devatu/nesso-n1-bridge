@@ -283,11 +283,12 @@ static uint8_t zigbee_menu_rows() {
       occupied++;
     }
   }
-  return (uint8_t)(occupied + 2); /* join + wissen... + terug */
+  return (uint8_t)(occupied + ((occupied > 0) ? 3 : 2)); /* join + bind? + wissen... + terug */
 }
 
 static int zigbee_slot_for_row(uint8_t row) {
-  if (row == 0) {
+  const uint8_t first_remove = (zigbee_shelly_count() > 0) ? 2 : 1;
+  if (row < first_remove) {
     return -1;
   }
   uint8_t seen = 0;
@@ -296,7 +297,7 @@ static int zigbee_slot_for_row(uint8_t row) {
       continue;
     }
     seen++;
-    if (seen == row) {
+    if ((uint8_t)(first_remove + seen - 1) == row) {
       return (int)i;
     }
   }
@@ -320,6 +321,11 @@ static void activate_zigbee_row() {
   }
   if (g_zb_row == 0) {
     zigbee_open_join((uint8_t)NESSO_ZIGBEE_JOIN_WINDOW_S);
+    display_show_zigbee(g_zb_row);
+    return;
+  }
+  if (zigbee_shelly_count() > 0 && g_zb_row == 1) {
+    zigbee_open_bind();
     display_show_zigbee(g_zb_row);
     return;
   }

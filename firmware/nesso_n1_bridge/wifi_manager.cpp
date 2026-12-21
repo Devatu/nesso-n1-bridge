@@ -68,21 +68,29 @@ void wifi_sta_set_join_tx_low(bool low) {
 void wifi_sta_pause_for_join() {
   g_hold_off = true;
 #if NESSO_ENABLE_HW
-  /* ESP32-C6 has one 2.4 GHz radio. Wi-Fi STA + Zigbee join caused flicker and failed pairing. */
-  WiFi.disconnect(false /* wifioff */, false /* keep credentials */);
-  WiFi.mode(WIFI_OFF);
-  g_sta_started = false;
+  /* WIFI_OFF zette de C6-radio uit en gaf reboot → home "Geen Wi-Fi" + join weg.
+   * STA-associatie loslaten houdt de driver/coex overeind en maakt de radio vrij. */
+  wifi_sta_set_join_tx_low(true);
+  if (g_sta_started) {
+    WiFi.disconnect(false /* wifioff */, false /* keep credentials */);
+  }
   LOG_I("wifi", "STA paused for Zigbee join");
 #endif
 }
 
 void wifi_sta_resume_after_join() {
   g_hold_off = false;
-  wifi_sta_begin();
 #if NESSO_ENABLE_HW
-  /* WIFI_OFF wist de coex-koppeling; zonder dit mist Zigbee knopdrukken. */
+  wifi_sta_set_join_tx_low(false);
+  if (!g_sta_started) {
+    wifi_sta_begin();
+  } else if (!wifi_sta_connected()) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.begin();
+  }
   const esp_err_t e = esp_coex_wifi_i154_enable();
-  LOG_I("wifi", "coex re-enable after join → %d", (int)e);
+  LOG_I("wifi", "coex keep after join → %d", (int)e);
 #endif
   LOG_I("wifi", "STA resume after Zigbee join");
 }

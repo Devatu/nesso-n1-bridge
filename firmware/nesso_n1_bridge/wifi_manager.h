@@ -14,7 +14,7 @@ bool wifi_sta_reconnect();
 void wifi_sta_set_hold_off(bool hold_off); /* true = don't auto-reconnect (e.g. Zigbee join) */
 /* Lower STA TX during Zigbee join to cut dual-radio current spikes (C6 single RF). */
 void wifi_sta_set_join_tx_low(bool low);
-/* Drop STA completely while Zigbee permit-join is open; credentials stay saved. */
+/* Drop STA association while Zigbee join/bind is open; keep WIFI_STA + credentials. */
 void wifi_sta_pause_for_join();
 void wifi_sta_resume_after_join();
 bool wifi_sta_ip(char *out, size_t out_len);

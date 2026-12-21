@@ -14,6 +14,7 @@ bool zigbee_open_join(uint8_t seconds);
 void zigbee_close_join();
 bool zigbee_join_is_open();
 uint32_t zigbee_join_remaining_s();
+bool zigbee_open_bind();
 void zigbee_close_bind();
 bool zigbee_bind_is_open();
 uint32_t zigbee_bind_remaining_s();

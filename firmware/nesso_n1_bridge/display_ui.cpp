@@ -385,7 +385,13 @@ void display_show_home() {
     g_display.print("Geen Wi-Fi");
     g_display.setTextColor(TFT_WHITE);
     g_display.setCursor(6, 62);
-    g_display.print("Menu > Wi-Fi opnieuw");
+    if (zigbee_pairing_busy()) {
+      g_display.print("Zigbee koppelen bezig");
+    } else if (zigbee_is_running()) {
+      g_display.print("Zigbee aan, Wi-Fi volgt");
+    } else {
+      g_display.print("Menu > Wi-Fi opnieuw");
+    }
   }
   if (zb_ev != nullptr && zb_ev[0] != '\0') {
     g_display.setTextColor(TFT_CYAN);
@@ -584,7 +590,7 @@ void display_show_zigbee(uint8_t selected) {
   if (joining) {
     g_display.setTextColor(TFT_ORANGE);
     g_display.setCursor(6, 48);
-    g_display.print("Wi-Fi uit tijdens koppelen");
+    g_display.print("Wi-Fi pauze tijdens koppelen");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Join open: %us", (unsigned)zigbee_join_remaining_s());
@@ -601,7 +607,7 @@ void display_show_zigbee(uint8_t selected) {
   if (binding) {
     g_display.setTextColor(TFT_ORANGE);
     g_display.setCursor(6, 48);
-    g_display.print("Wi-Fi uit tijdens binden");
+    g_display.print("Wi-Fi pauze tijdens binden");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Bind open: %us", (unsigned)zigbee_bind_remaining_s());
@@ -624,7 +630,8 @@ void display_show_zigbee(uint8_t selected) {
       g_hit_zb_slots[g_hit_zb_count++] = i;
     }
   }
-  const uint8_t rows = (uint8_t)(g_hit_zb_count + 2); /* join + wissen... + terug */
+  const uint8_t extra = (g_hit_zb_count > 0) ? 3 : 2; /* join + bind? + wissen... + terug */
+  const uint8_t rows = (uint8_t)(g_hit_zb_count + extra);
   if (selected >= rows) {
     selected = 0;
   }
@@ -648,10 +655,12 @@ void display_show_zigbee(uint8_t selected) {
     char line[28];
     if (idx == 0) {
       snprintf(line, sizeof(line), "Join openen");
+    } else if (g_hit_zb_count > 0 && idx == 1) {
+      snprintf(line, sizeof(line), "Binden");
     } else if (idx == (uint8_t)(rows - 1)) {
       snprintf(line, sizeof(line), "Terug");
     } else {
-      const uint8_t slot = g_hit_zb_slots[idx - 1];
+      const uint8_t slot = g_hit_zb_slots[idx - ((g_hit_zb_count > 0) ? 2 : 1)];
       char label[16];
       zigbee_shelly_slot_label(slot, label, sizeof(label));
       snprintf(line, sizeof(line), "Wis %u %s", (unsigned)(slot + 1), label);
