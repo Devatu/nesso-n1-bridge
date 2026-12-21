@@ -50,6 +50,7 @@ static HeatpumpEditor g_hp_edit;
 static HeatpumpEditor g_hp_edit_snapshot;
 static uint8_t g_hp_row = 0;
 static uint8_t g_zb_remove_slot = 0;
+static uint8_t g_zb_row = 0;
 
 #if NESSO_ENABLE_HW
 static bool g_key1_latched = false;
@@ -213,8 +214,9 @@ static void activate_menu_item() {
     }
     break;
   case UI_MENU_ZIGBEE:
+    g_zb_row = 0;
     g_screen = UI_ZIGBEE;
-    display_show_zigbee();
+    display_show_zigbee(g_zb_row);
     break;
   case UI_MENU_INFO:
     g_screen = UI_INFO;
@@ -272,6 +274,61 @@ static void poll_modbus_ui_result() {
   display_show_modbus_test(g_modbus_test_index, line);
 }
 
+static uint8_t zigbee_menu_rows() {
+  uint8_t occupied = 0;
+  for (uint8_t i = 0; i < NESSO_MAX_SHELLY_SLOTS; ++i) {
+    if (zigbee_shelly_slot_occupied(i)) {
+      occupied++;
+    }
+  }
+  return (uint8_t)(occupied + 2); /* join + wissen... + terug */
+}
+
+static int zigbee_slot_for_row(uint8_t row) {
+  if (row == 0) {
+    return -1;
+  }
+  uint8_t seen = 0;
+  for (uint8_t i = 0; i < NESSO_MAX_SHELLY_SLOTS; ++i) {
+    if (!zigbee_shelly_slot_occupied(i)) {
+      continue;
+    }
+    seen++;
+    if (seen == row) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+static void activate_zigbee_row() {
+  if (zigbee_join_is_open()) {
+    zigbee_close_join();
+    display_show_zigbee(g_zb_row);
+    return;
+  }
+  const uint8_t rows = zigbee_menu_rows();
+  if (g_zb_row >= rows) {
+    g_zb_row = 0;
+  }
+  if (g_zb_row == 0) {
+    zigbee_open_join((uint8_t)NESSO_ZIGBEE_JOIN_WINDOW_S);
+    display_show_zigbee(g_zb_row);
+    return;
+  }
+  if (g_zb_row == (uint8_t)(rows - 1)) {
+    g_screen = UI_MENU;
+    display_show_menu(g_menu_index);
+    return;
+  }
+  const int slot = zigbee_slot_for_row(g_zb_row);
+  if (slot >= 0) {
+    g_zb_remove_slot = (uint8_t)slot;
+    g_screen = UI_ZIGBEE_REMOVE;
+    display_show_zigbee_remove_confirm(g_zb_remove_slot);
+  }
+}
+
 static void confirm_yes() {
   if (g_screen == UI_WIFI_CONFIRM) {
     start_ble_wifi_provision(true);
@@ -279,15 +336,16 @@ static void confirm_yes() {
     do_factory_reset();
   } else if (g_screen == UI_ZIGBEE_REMOVE) {
     zigbee_remove_shelly_index(g_zb_remove_slot);
+    g_zb_row = 0;
     g_screen = UI_ZIGBEE;
-    display_show_zigbee();
+    display_show_zigbee(g_zb_row);
   }
 }
 
 static void confirm_no() {
   if (g_screen == UI_ZIGBEE_REMOVE) {
     g_screen = UI_ZIGBEE;
-    display_show_zigbee();
+    display_show_zigbee(g_zb_row);
     return;
   }
   g_screen = UI_MENU;
@@ -330,10 +388,9 @@ static void handle_touch(const DisplayTouch *touch) {
     return;
   }
   if (g_screen == UI_ZIGBEE && touch->kind == DISPLAY_TOUCH_ZIGBEE_SLOT) {
-    if (touch->value >= 0 && zigbee_shelly_slot_occupied((uint8_t)touch->value)) {
-      g_zb_remove_slot = (uint8_t)touch->value;
-      g_screen = UI_ZIGBEE_REMOVE;
-      display_show_zigbee_remove_confirm(g_zb_remove_slot);
+    if (touch->value >= 0) {
+      g_zb_row = (uint8_t)touch->value;
+      activate_zigbee_row();
     }
     return;
   }
@@ -406,10 +463,10 @@ void loop() {
     } else if (g_screen == UI_ZIGBEE) {
       /* Tijdens join niet wegnavigeren — dat brak pairing + voelde als "terug naar menu". */
       if (zigbee_join_is_open()) {
-        display_show_zigbee();
+        display_refresh_zigbee_join();
       } else {
-        g_screen = UI_MENU;
-        display_show_menu(g_menu_index);
+        g_zb_row = (uint8_t)((g_zb_row + 1) % zigbee_menu_rows());
+        display_show_zigbee(g_zb_row);
       }
     } else if (g_screen == UI_WIFI_CONFIRM || g_screen == UI_FACTORY_CONFIRM ||
                g_screen == UI_ZIGBEE_REMOVE) {
@@ -432,12 +489,7 @@ void loop() {
     } else if (g_screen == UI_HEATPUMP_EDIT) {
       heatpump_edit_activate();
     } else if (g_screen == UI_ZIGBEE) {
-      if (zigbee_join_is_open()) {
-        zigbee_close_join();
-      } else {
-        zigbee_open_join((uint8_t)NESSO_ZIGBEE_JOIN_WINDOW_S);
-      }
-      display_show_zigbee();
+      activate_zigbee_row();
     } else if (g_screen == UI_WIFI_CONFIRM || g_screen == UI_FACTORY_CONFIRM ||
                g_screen == UI_ZIGBEE_REMOVE) {
       confirm_yes();
@@ -486,13 +538,19 @@ void loop() {
     zigbee_coordinator_poll();
     static uint32_t last_home_draw_ms = 0;
     static uint32_t last_zb_draw_ms = 0;
+    static bool last_zb_join_open = false;
     if (g_screen == UI_HOME && !g_service_mode && (now - last_home_draw_ms) > 5000) {
       last_home_draw_ms = now;
       display_show_home(); /* ook zonder Wi-Fi, zodat status klopt */
     }
-    if (g_screen == UI_ZIGBEE && (now - last_zb_draw_ms) > 1000) {
+    const bool zb_join_open = zigbee_join_is_open();
+    if (g_screen == UI_ZIGBEE && last_zb_join_open && !zb_join_open) {
+      display_show_zigbee(g_zb_row);
+    }
+    last_zb_join_open = zb_join_open;
+    if (g_screen == UI_ZIGBEE && zb_join_open && (now - last_zb_draw_ms) > 1000) {
       last_zb_draw_ms = now;
-      display_show_zigbee();
+      display_refresh_zigbee_join();
     }
   }
   wifi_sta_poll();

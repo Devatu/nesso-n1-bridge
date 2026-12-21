@@ -476,9 +476,7 @@ void zigbee_coordinator_poll() {
     g_join_until_ms = 0;
 #if NESSO_ENABLE_HW
     esp_zb_bdb_finding_binding_cancel_target(NESSO_ZB_LIGHT_EP);
-    wifi_sta_set_join_tx_low(false);
-    wifi_sta_set_hold_off(false);
-    wifi_sta_ensure();
+    wifi_sta_resume_after_join();
 #endif
     set_last_event("join gesloten");
   }
@@ -506,11 +504,10 @@ bool zigbee_open_join(uint8_t seconds) {
     LOG_W("zigbee", "open_join refused (running=%d paused=%d)", g_running ? 1 : 0, g_paused ? 1 : 0);
     return false;
   }
-  wifi_sta_set_hold_off(true); /* stop Wi-Fi reconnect thrash during pairing */
+  wifi_sta_pause_for_join(); /* Wi-Fi radio off: C6 cannot pair well with STA active */
   soften_brownout_for_rf();
-  wifi_sta_set_join_tx_low(true);
   apply_zb_tx_power();
-  delay(30); /* let PA settle before permit-join beacon burst */
+  delay(80); /* let Wi-Fi PA drop before permit-join beacon burst */
   Zigbee.openNetwork(seconds);
   /* Shelly needs F&B target (or our auto-bind) after join; BDB min duration is 180s. */
   const uint16_t fb_s =
@@ -535,9 +532,7 @@ void zigbee_close_join() {
   if (Zigbee.started()) {
     Zigbee.closeNetwork();
   }
-  wifi_sta_set_join_tx_low(false);
-  wifi_sta_set_hold_off(false);
-  wifi_sta_ensure(); /* restore STA gently after pairing window */
+  wifi_sta_resume_after_join();
 #endif
   set_last_event("join gesloten");
   LOG_I("zigbee", "join closed");
@@ -567,7 +562,7 @@ void zigbee_pause() {
   g_paused = true;
   g_join_until_ms = 0;
 #if NESSO_ENABLE_HW
-  wifi_sta_set_hold_off(false);
+  wifi_sta_resume_after_join();
   if (Zigbee.started()) {
     Zigbee.closeNetwork();
     Zigbee.stop();

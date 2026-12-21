@@ -208,11 +208,11 @@ bool display_touch_poll(DisplayTouch *out) {
       }
     }
   } else if (g_hit_screen == HIT_ZIGBEE) {
-    if (!zigbee_join_is_open() && x < 210 && y >= 90 && y < 128) {
-      const int row = (y - 92) / 8;
-      if (row >= 0 && row < (int)g_hit_zb_count) {
+    if (!zigbee_join_is_open() && x < 210 && y >= 48 && y < 122) {
+      const int row = (y - 48) / 18;
+      if (row >= 0 && row < 4) {
         out->kind = DISPLAY_TOUCH_ZIGBEE_SLOT;
-        out->value = (int16_t)g_hit_zb_slots[row];
+        out->value = (int16_t)(g_hit_menu_start + row);
         return true;
       }
     }
@@ -513,7 +513,20 @@ void display_show_wifi_confirm() {
 #endif
 }
 
-void display_show_zigbee() {
+void display_refresh_zigbee_join() {
+#if NESSO_ENABLE_HW
+  if (!g_ok || !zigbee_join_is_open()) {
+    return;
+  }
+  g_display.fillRect(6, 64, 200, 12, TFT_BLACK);
+  g_display.setTextSize(1);
+  g_display.setTextColor(TFT_YELLOW);
+  g_display.setCursor(6, 64);
+  g_display.printf("Join open: %us", (unsigned)zigbee_join_remaining_s());
+#endif
+}
+
+void display_show_zigbee(uint8_t selected) {
 #if NESSO_ENABLE_HW
   if (!g_ok) {
     return;
@@ -526,27 +539,24 @@ void display_show_zigbee() {
 
   const bool joining = zigbee_join_is_open();
   /* Tijdens join: geen ^Menu — per ongeluk wegdrukken breekt pairing. */
-  draw_nav_cues(joining ? "^Wacht" : "^Menu", joining ? "Stop" : "Kies");
+  draw_nav_cues(joining ? "^Wacht" : "^Volgende", joining ? "Stop" : "Kies");
 
   g_display.setTextSize(1);
   g_display.setTextColor(TFT_WHITE);
   g_display.setCursor(6, 32);
   g_display.printf("Gekoppeld: %d / %d", zigbee_shelly_count(), NESSO_MAX_SHELLY_SLOTS);
 
-  g_display.setCursor(6, 46);
-  if (wifi_sta_connected()) {
-    g_display.setTextColor(TFT_GREEN);
-    g_display.print("Wi-Fi OK");
-  } else {
-    g_display.setTextColor(TFT_ORANGE);
-    g_display.print(joining ? "Wi-Fi even weg (join door)" : "Geen Wi-Fi");
-  }
-
   if (!zigbee_is_running()) {
     g_display.setTextColor(TFT_ORANGE);
-    g_display.setCursor(6, 64);
+    g_display.setCursor(6, 50);
     g_display.print("Radio uit of gepauzeerd");
-  } else if (joining) {
+    return;
+  }
+
+  if (joining) {
+    g_display.setTextColor(TFT_ORANGE);
+    g_display.setCursor(6, 48);
+    g_display.print("Wi-Fi uit tijdens koppelen");
     g_display.setTextColor(TFT_YELLOW);
     g_display.setCursor(6, 64);
     g_display.printf("Join open: %us", (unsigned)zigbee_join_remaining_s());
@@ -555,30 +565,64 @@ void display_show_zigbee() {
     g_display.print("Shelly: 5x knop (paars LED)");
     g_display.setCursor(6, 98);
     g_display.print("Dichtbij houden; groen=OK");
-  } else {
-    g_display.setTextColor(TFT_GREEN);
-    g_display.setCursor(6, 64);
-    g_display.print("Netwerk dicht (veilig)");
-    g_display.setTextColor(TFT_DARKGREY);
-    g_display.setCursor(6, 78);
-    g_display.printf("Kies = %ds join openen", NESSO_ZIGBEE_JOIN_WINDOW_S);
-    g_hit_screen = HIT_ZIGBEE;
-    g_hit_zb_count = 0;
-    for (uint8_t i = 0; i < NESSO_MAX_SHELLY_SLOTS; ++i) {
-      if (!zigbee_shelly_slot_occupied(i)) {
-        continue;
-      }
-      char label[16];
-      zigbee_shelly_slot_label(i, label, sizeof(label));
-      g_display.setCursor(6, 92 + g_hit_zb_count * 8);
-      g_display.printf("%u %s  tik=wissen", (unsigned)(i + 1), label);
+    g_display.setCursor(6, 114);
+    g_display.print("Groene knop = join stoppen");
+    return;
+  }
+
+  g_hit_screen = HIT_ZIGBEE;
+  g_hit_zb_count = 0;
+  for (uint8_t i = 0; i < NESSO_MAX_SHELLY_SLOTS; ++i) {
+    if (zigbee_shelly_slot_occupied(i)) {
       g_hit_zb_slots[g_hit_zb_count++] = i;
-      if (g_hit_zb_count >= 4) {
-        break;
-      }
     }
   }
+  const uint8_t rows = (uint8_t)(g_hit_zb_count + 2); /* join + wissen... + terug */
+  if (selected >= rows) {
+    selected = 0;
+  }
+
+  const int window = 4;
+  int start = (int)selected - 1;
+  if (start < 0) {
+    start = 0;
+  }
+  if (start > (int)rows - window) {
+    start = (int)rows - window;
+  }
+  if (start < 0) {
+    start = 0;
+  }
+  g_hit_menu_start = (uint8_t)start;
+
+  for (int i = 0; i < window && (start + i) < (int)rows; ++i) {
+    const uint8_t idx = (uint8_t)(start + i);
+    const int y = 50 + i * 18;
+    char line[28];
+    if (idx == 0) {
+      snprintf(line, sizeof(line), "Join openen");
+    } else if (idx == (uint8_t)(rows - 1)) {
+      snprintf(line, sizeof(line), "Terug");
+    } else {
+      const uint8_t slot = g_hit_zb_slots[idx - 1];
+      char label[16];
+      zigbee_shelly_slot_label(slot, label, sizeof(label));
+      snprintf(line, sizeof(line), "Wis %u %s", (unsigned)(slot + 1), label);
+    }
+    if (idx == selected) {
+      g_display.fillRect(4, y - 1, 200, 16, TFT_NAVY);
+      g_display.setTextColor(TFT_YELLOW);
+      g_display.setCursor(8, y);
+      g_display.print("> ");
+    } else {
+      g_display.setTextColor(TFT_WHITE);
+      g_display.setCursor(8, y);
+      g_display.print("  ");
+    }
+    g_display.print(line);
+  }
 #else
+  (void)selected;
 #endif
 }
 

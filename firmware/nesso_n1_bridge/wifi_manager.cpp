@@ -65,6 +65,23 @@ void wifi_sta_set_join_tx_low(bool low) {
 #endif
 }
 
+void wifi_sta_pause_for_join() {
+  g_hold_off = true;
+#if NESSO_ENABLE_HW
+  /* ESP32-C6 has one 2.4 GHz radio. Wi-Fi STA + Zigbee join caused flicker and failed pairing. */
+  WiFi.disconnect(false /* wifioff */, false /* keep credentials */);
+  WiFi.mode(WIFI_OFF);
+  g_sta_started = false;
+  LOG_I("wifi", "STA paused for Zigbee join");
+#endif
+}
+
+void wifi_sta_resume_after_join() {
+  g_hold_off = false;
+  wifi_sta_begin();
+  LOG_I("wifi", "STA resume after Zigbee join");
+}
+
 void wifi_sta_poll() {
 #if NESSO_ENABLE_HW
   if (!wifi_sta_connected()) {
